@@ -2519,7 +2519,8 @@ idCommonLocal::Frame
 #include <kernel.h>
 /* RISC OS port, for finding where the time goes (from riscos-flycast's rocheck.cpp): with
    DHEWM3_PROFILE set to "FROM TO FILE", sample the interrupted PC and LR of every thread about
-   100 times a second from frame FROM to frame TO, through UnixLib's CallBack handler (which its
+   100 times a second from frame FROM to frame TO (or, with "slow MS FILE", of every frame that
+   took MS ms or more, written when the game quits), through UnixLib's CallBack handler (which its
    thread scheduler has called about every centisecond), and write them to FILE as LR,PC u32
    pairs (riscos-flycast's tools/prof.py names them with nm of the unstripped ELF). */
 struct RISCOS_ProfBlock { unsigned oldHandler, oldR12, buffer, ring, count, max; };
@@ -2547,44 +2548,92 @@ asm(
 	"	ldr r12, [r12, #4]\n"
 	"	bx r0\n"
 );
+static int riscos_profSlowMs;			// "slow MS FILE": keep only frames of MS ms or more
+static unsigned riscos_profFrameStart, riscos_profSlowFrames;
+static double riscos_profLast;
+static void RISCOS_ProfStart( void ) {
+	_kernel_swi_regs r;
+	const unsigned max = 1 << 20;
+	riscos_profSamples = (unsigned *)malloc( max * sizeof( unsigned ) );
+	if ( riscos_profSamples == NULL ) {
+		riscos_profFrom = -2;
+		return;
+	}
+	r.r[0] = 7; r.r[1] = 0; r.r[2] = 0; r.r[3] = 0;
+	_kernel_swi( OS_ChangeEnvironment, &r, &r );
+	riscos_prof.oldHandler = r.r[1]; riscos_prof.oldR12 = r.r[2]; riscos_prof.buffer = r.r[3];
+	riscos_prof.ring = (unsigned)riscos_profSamples; riscos_prof.count = 0; riscos_prof.max = max - 2;
+	r.r[0] = 7; r.r[1] = (int)&riscos_profStub; r.r[2] = (int)&riscos_prof; r.r[3] = (int)riscos_prof.buffer;
+	_kernel_swi( OS_ChangeEnvironment, &r, &r );
+	riscos_profOn = true;
+}
+static void RISCOS_ProfStop( void ) {
+	_kernel_swi_regs r;
+	if ( !riscos_profOn ) {
+		return;
+	}
+	r.r[0] = 7; r.r[1] = riscos_prof.oldHandler; r.r[2] = riscos_prof.oldR12; r.r[3] = riscos_prof.buffer;
+	_kernel_swi( OS_ChangeEnvironment, &r, &r );
+	riscos_profOn = false;
+	if ( riscos_profSlowMs > 0 ) {
+		riscos_prof.count = riscos_profFrameStart;	// the last frame, unfinished
+	}
+	// a RISC OS file name (UnixLib's name translation is no help with "$." paths)
+	r.r[0] = 10; r.r[1] = (int)riscos_profPath; r.r[2] = 0xffd;
+	r.r[4] = (int)riscos_profSamples; r.r[5] = (int)( riscos_profSamples + riscos_prof.count );
+	_kernel_oserror *err = _kernel_swi( OS_File, &r, &r );
+	if ( riscos_profSlowMs > 0 ) {
+		printf( "RISC OS port: %u frames of %d ms or more\n", riscos_profSlowFrames, riscos_profSlowMs );
+	}
+	printf( "RISC OS port: %u profile samples %s %s\n", riscos_prof.count,
+		err ? "not written:" : "written to", err ? err->errmess : riscos_profPath );
+	riscos_profFrom = -2;
+}
+static void RISCOS_ProfExit( void ) {
+	RISCOS_ProfStop();
+}
 static void RISCOS_Profile( int frame ) {
 	if ( riscos_profFrom == -1 ) {
 		riscos_profFrom = -2;
 		const char *e = getenv( "DHEWM3_PROFILE" );
-		if ( e == NULL || sscanf( e, "%d %d %255s", &riscos_profFrom, &riscos_profTo, riscos_profPath ) != 3 ) {
+		if ( e != NULL && sscanf( e, "slow %d %255s", &riscos_profSlowMs, riscos_profPath ) == 2 && riscos_profSlowMs > 0 ) {
+			riscos_profFrom = 0;
+			riscos_profTo = 0x7fffffff;
+		} else if ( e == NULL || sscanf( e, "%d %d %255s", &riscos_profFrom, &riscos_profTo, riscos_profPath ) != 3 ) {
 			riscos_profFrom = -2;
+			riscos_profSlowMs = 0;
 		}
 	}
 	if ( riscos_profFrom < 0 ) {
 		return;
 	}
-	_kernel_swi_regs r;
-	if ( !riscos_profOn && frame >= riscos_profFrom && frame < riscos_profTo && riscos_profSamples == NULL ) {
-		const unsigned max = 1 << 20;
-		riscos_profSamples = (unsigned *)malloc( max * sizeof( unsigned ) );
-		if ( riscos_profSamples == NULL ) {
-			riscos_profFrom = -2;
-			return;
+	if ( riscos_profSlowMs > 0 ) {
+		// sample all the time; at the end of each frame keep its samples only if it was slow
+		double now = Sys_MillisecondsPrecise();
+		if ( !riscos_profOn ) {
+			RISCOS_ProfStart();
+			if ( riscos_profOn ) {
+				atexit( RISCOS_ProfExit );
+				common->Printf( "RISC OS port: profiling frames of %d ms or more, written to %s at the end\n", riscos_profSlowMs, riscos_profPath );
+			}
+		} else if ( now - riscos_profLast >= riscos_profSlowMs && now - riscos_profLast < 3000 && frame > 2 ) {
+			// (3 s or more is a level or save loading, not a stutter)
+			riscos_profSlowFrames++;
+			common->Printf( "RISC OS port: frame %d took %.0f ms (%u samples)\n", frame, now - riscos_profLast, riscos_prof.count - riscos_profFrameStart );
+		} else {
+			riscos_prof.count = riscos_profFrameStart;	// not slow: drop its samples
 		}
-		r.r[0] = 7; r.r[1] = 0; r.r[2] = 0; r.r[3] = 0;
-		_kernel_swi( OS_ChangeEnvironment, &r, &r );
-		riscos_prof.oldHandler = r.r[1]; riscos_prof.oldR12 = r.r[2]; riscos_prof.buffer = r.r[3];
-		riscos_prof.ring = (unsigned)riscos_profSamples; riscos_prof.count = 0; riscos_prof.max = max - 2;
-		r.r[0] = 7; r.r[1] = (int)&riscos_profStub; r.r[2] = (int)&riscos_prof; r.r[3] = (int)riscos_prof.buffer;
-		_kernel_swi( OS_ChangeEnvironment, &r, &r );
-		riscos_profOn = true;
-		common->Printf( "RISC OS port: profiling from frame %d\n", frame );
+		riscos_profFrameStart = riscos_prof.count;
+		riscos_profLast = Sys_MillisecondsPrecise();	// after our own Printf
+		return;
+	}
+	if ( !riscos_profOn && frame >= riscos_profFrom && frame < riscos_profTo && riscos_profSamples == NULL ) {
+		RISCOS_ProfStart();
+		if ( riscos_profOn ) {
+			common->Printf( "RISC OS port: profiling from frame %d\n", frame );
+		}
 	} else if ( riscos_profOn && frame >= riscos_profTo ) {
-		r.r[0] = 7; r.r[1] = riscos_prof.oldHandler; r.r[2] = riscos_prof.oldR12; r.r[3] = riscos_prof.buffer;
-		_kernel_swi( OS_ChangeEnvironment, &r, &r );
-		riscos_profOn = false;
-		// a RISC OS file name (UnixLib's name translation is no help with "$." paths)
-		r.r[0] = 10; r.r[1] = (int)riscos_profPath; r.r[2] = 0xffd;
-		r.r[4] = (int)riscos_profSamples; r.r[5] = (int)( riscos_profSamples + riscos_prof.count );
-		_kernel_oserror *err = _kernel_swi( OS_File, &r, &r );
-		common->Printf( "RISC OS port: %u profile samples %s %s\n", riscos_prof.count,
-			err ? "not written:" : "written to", err ? err->errmess : riscos_profPath );
-		riscos_profFrom = -2;
+		RISCOS_ProfStop();
 	}
 }
 #endif

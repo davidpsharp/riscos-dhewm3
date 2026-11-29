@@ -1634,6 +1634,38 @@ bool Oscli_Ok(std::string const & command)
 	return Swi(OS_CLI, regs);
 }
 
+// Is there room for the game's heap? UnixLib makes it a dynamic area of up to 1 GB
+// (__dynamic_da_max_size in sys/linux/main.cpp), which needs 1 GB of logical address space in
+// one piece. Other areas can break that up: on a Pi 4 after many runs, V3DRender's leftover
+// 128 MB pieces and LanMan98's 2 MB area left a 1022 MB gap, and the game stopped at once with
+// "Unable to allocate logical address space". Reloading V3DRender gives its pieces back. Tried by
+// making an empty area of that size and removing it (after DAClamp, as Game runs it, so that
+// RISC OS 5 doesn't cap it at 128 MB).
+int const GameHeapMB = 1024;
+bool Heap_Fits(void)
+{
+	Oscli("/<dhewm3$Dir>.DAClamp");
+	_kernel_swi_regs regs;
+	regs.r[0] = 0;				// create
+	regs.r[1] = -1;				// any number
+	regs.r[2] = 0;				// no memory now
+	regs.r[3] = -1;				// anywhere
+	regs.r[4] = 1 << 7;			// not draggable in the Task Manager
+	regs.r[5] = GameHeapMB << 20;	// the most it could grow to: the address space reserved
+	regs.r[6] = 0;
+	regs.r[7] = 0;
+	regs.r[8] = (int)"dhewm3 room check";
+	if (!Swi(OS_DynamicArea, regs)) {
+		fprintf(stderr, "launcher: no room for a %d MB area\n", GameHeapMB);
+		return false;
+	}
+	int const area = regs.r[1];
+	regs.r[0] = 1;				// remove
+	regs.r[1] = area;
+	Swi(OS_DynamicArea, regs);
+	return true;
+}
+
 // True if the game can start; else it has told the user why not.
 bool Prepare_GPU_For_Game(void)
 {
@@ -1661,27 +1693,102 @@ bool Prepare_GPU_For_Game(void)
 			true, {{"Cancel", ACT_CLOSE}, {"Help", ACT_HELP}});
 		return false;
 	}
-	if (area_mb >= FullGameAreaMB) {
+	bool const heap_fits = Heap_Fits();
+	if (area_mb >= FullGameAreaMB && heap_fits) {
 		return true;
 	}
 	int const open = GPU_Files_Open();
 	if (open != 0) {
-		Show_Message("Doom 3 needs more of the GPU's memory than it has now, and dhewm3 can "
+		Show_Message(heap_fits
+			? "Doom 3 needs more of the GPU's memory than it has now, and dhewm3 can "
 			"only set that up while no other program is using the GPU. Quit any other 3D programs "
-			"and click the dhewm3 icon again.",
+			"and click the dhewm3 icon again."
+			: "There isn't room in the computer's address space for the game's memory, and dhewm3 "
+			"can only make room while no other program is using the GPU. Quit any other 3D programs "
+			"and click the dhewm3 icon again, or restart the computer.",
 			true, {{"OK", ACT_CLOSE}});
 		return false;
 	}
-	fprintf(stderr, "launcher: reloading V3DRender with a %d MB area\n", FullGameAreaMB);
+	if (heap_fits) {
+		fprintf(stderr, "launcher: reloading V3DRender with a %d MB area\n", FullGameAreaMB);
+	} else {
+		fprintf(stderr, "launcher: no room for the game's 1 GB heap: reloading V3DRender to free its address space\n");
+	}
 	bool ok = Oscli_Ok("RMKill RISC3D") && Oscli_Ok("RMKill V3DRender");
-	Oscli("Set V3DRender$Size " + std::to_string(FullGameAreaMB));
+	if (area_mb < FullGameAreaMB) {
+		Oscli("Set V3DRender$Size " + std::to_string(FullGameAreaMB));
+	}
 	ok = Oscli_Ok("RMLoad <RISC3D$Dir>.RISC3D") && ok;
 	if (!ok || !V3DRender_Loaded()) {
 		Tell("dhewm3 couldn't give the GPU the memory Doom 3 needs. Restart the computer "
 			"and try again.", true);
 		return false;
 	}
+	if (!Heap_Fits()) {
+		Tell("There isn't room in the computer's address space for the game's memory (1 GB in "
+			"one piece). Restart the computer and try again.", true);
+		return false;
+	}
 	return true;
+}
+
+/* --- V3DRender's pool of freed GPU memory, while the game runs ----------------------------- */
+// Each new GPU buffer costs V3DRender about 5.5 ms of claiming pages from RISC OS, and it keeps
+// only 16 MB of freed memory for programs' next buffers (*V3DRender pool, default 16). When a big
+// view comes in (a door opens: 300 draws to 1100, 29 MB of textures to 47 MB), Mesa needs a burst
+// of buffers, and frames took 200-350 ms every time (the memory had gone back to RISC OS since
+// the last visit). With 256 MB kept, only the first visit pays. The pool only holds memory while
+// a program has the GPU open; the launcher puts back what it was when the game closes.
+int const GamePoolMB = 256;
+int PoolToRestoreMB = -1;	// what *V3DRender pool was before the game (-1: not changed)
+
+// *V3DRender's "kept for reuse (KB): <n> (up to <m>, ...)": the pool in MB (-1: couldn't tell,
+// e.g. a V3DRender without the pool)
+int GPU_Pool_MB(void)
+{
+	Oscli("V3DRender { > <dhewm3$Dir>.gpustatus }");
+	FILE * f = fopen(App_Path("gpustatus").c_str(), "r");
+	int kb = -1;
+	if (f != nullptr) {
+		char line[256];
+		while (fgets(line, sizeof(line), f) != nullptr) {
+			char const * kept = strstr(line, "kept for reuse");
+			char const * up = kept != nullptr ? strstr(kept, "up to ") : nullptr;
+			if (up != nullptr) {
+				kb = atoi(up + 6);
+			}
+		}
+		fclose(f);
+	}
+	remove(App_Path("gpustatus").c_str());
+	return kb >= 0 ? kb / 1024 : -1;
+}
+
+void Raise_GPU_Pool(void)
+{
+	if (PoolToRestoreMB >= 0 || !V3DRender_Loaded()) {
+		return;
+	}
+	int const pool = GPU_Pool_MB();
+	if (pool < 0 || pool >= GamePoolMB) {
+		return;
+	}
+	if (Oscli_Ok("V3DRender pool " + std::to_string(GamePoolMB))) {
+		PoolToRestoreMB = pool;
+		fprintf(stderr, "launcher: V3DRender's pool %d MB while the game runs (was %d)\n", GamePoolMB, pool);
+	}
+}
+
+void Restore_GPU_Pool(void)
+{
+	if (PoolToRestoreMB < 0) {
+		return;
+	}
+	if (V3DRender_Loaded()) {
+		Oscli("V3DRender pool " + std::to_string(PoolToRestoreMB));
+		fprintf(stderr, "launcher: V3DRender's pool back to %d MB\n", PoolToRestoreMB);
+	}
+	PoolToRestoreMB = -1;
 }
 
 // The full game's base folder lacks some of pak000 to pak008: "pak005, pak007" ("" if none).
@@ -1716,7 +1823,11 @@ void Play(void)
 		return;
 	}
 	if (Prepare_GPU_For_Game()) {
+		Raise_GPU_Pool();
 		Start_Game();
+		if (GameTask == 0) {
+			Restore_GPU_Pool();	// it didn't start
+		}
 	}
 }
 
@@ -1915,6 +2026,7 @@ void Poll_Loop(void)
 				if (block[4] == 0x400C3 && GameTask != 0 && block[1] == GameTask) {	// Message_TaskCloseDown
 					GameTask = 0;
 					Save_Choices();	// as the game's menu or console left it
+					Restore_GPU_Pool();
 					if (IconHandle < 0) {
 						Put_Icon_On_Bar();
 					}

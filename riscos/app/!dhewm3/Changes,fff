@@ -20,6 +20,16 @@ Newest first. !Help has the details of how to play.
   each vsync while other programs run, and the game's sound stalls meanwhile:
   with sound playing the frame rate fell into stretches of about 10 frames a
   second (the Mars City canteen on a Pi 4 averaged 22; it now averages 39).
+- Fewer pauses where a big area comes into view on a Raspberry Pi 4 (a
+  corridor near the Mars City canteen fell to a few frames a second for about
+  a second, every time). While the game runs, the GPU driver keeps up to
+  256 MB of freed memory for reuse instead of 16 (*V3DRender pool), so only
+  the first visit pauses; it's put back when the game quits.
+- On a Raspberry Pi 4 the launcher checks there's room for the game's memory
+  before starting it. After many runs, the GPU driver's memory could break
+  up the computer's address space, and the game stopped at once with "Unable
+  to allocate logical address space"; the launcher now reloads the driver
+  first, or says to restart the computer.
 
 0.2.4 (27 November 2026)
 - Fixed: the free demo could crash while its first level loaded on a
