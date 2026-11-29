@@ -1,6 +1,15 @@
+Icon bar menu: Info, Help and Quit, as in Edit and the other standard applications.
+Info leads to an "About this program" window laid out like Edit's progInfo: the program's
+name, and the hints SDL_RISCOS_APP_PURPOSE, SDL_RISCOS_APP_AUTHOR, SDL_RISCOS_APP_PORTED_BY
+and SDL_RISCOS_APP_VERSION where the program sets them (SDL_SetHint before it makes its
+window). Help appears only if the application has a !Help, and opens it. Until now the menu
+had Quit alone, so a ported game had no way to show what it was or how to play it.
+
+diff --git a/src/video/riscos/SDL_riscosevents.c b/src/video/riscos/SDL_riscosevents.c
+index 6ce3ac6..a59eab8 100644
 --- a/src/video/riscos/SDL_riscosevents.c
 +++ b/src/video/riscos/SDL_riscosevents.c
-@@ -605,33 +605,199 @@
+@@ -765,35 +765,202 @@ RISCOS_InitEvents(_THIS)
      return 0;
  }
  
@@ -14,15 +23,14 @@
 -};
 +/* Icon bar menu: Info (leading to "About this program"), Help (if the
 +   application has a !Help) and Quit, as in Edit and the other standard
-+   applications. The Info window shows the program's name and, where they
-+   are set (hints or system variables of the same name),
++   applications. The Info window shows the program's name and, where the
++   program has set them with SDL_SetHint before making its window (a RISC
++   OS system variable of the same name isn't seen), the hints
 +   SDL_RISCOS_APP_PURPOSE, SDL_RISCOS_APP_AUTHOR, SDL_RISCOS_APP_PORTED_BY
 +   and SDL_RISCOS_APP_VERSION. The blocks stay static: the Wimp reads them
 +   for as long as the menu is open. */
 +enum { RISCOS_MENU_INFO, RISCOS_MENU_HELP, RISCOS_MENU_QUIT };
- 
--static void
--RISCOS_IconbarMenu(int x)
++
 +static int riscos_iconbar_menu[7 + 3 * 6];
 +static int riscos_menu_items[3];        /* item number -> RISCOS_MENU_* */
 +static int riscos_info_window = -1;
@@ -138,8 +146,9 @@
 +    riscos_info_task = task;
 +    return riscos_info_window;
 +}
-+
-+static void
+ 
+ static void
+-RISCOS_IconbarMenu(int x)
 +RISCOS_IconbarMenu(_THIS, int x)
  {
 +    SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
@@ -177,8 +186,8 @@
 -    regs.r[3] = 96 + 44;
 +    regs.r[3] = 96 + 44 * n;                /* just above the icon bar */
      _kernel_swi(Wimp_CreateMenu, &regs, &regs);
-+}
-+
+ }
+ 
 +/* A choice from the icon bar menu. Adjust keeps the menu open. */
 +static void
 +RISCOS_IconbarMenuSelection(_THIS, const int *selection)
@@ -210,10 +219,12 @@
 +        regs.r[1] = (int)riscos_iconbar_menu;
 +        _kernel_swi(Wimp_CreateMenu, &regs, &regs);
 +    }
- }
- 
++}
++
  /* 2026: bring the program's desktop window to the front. */
-@@ -691,17 +857,14 @@
+ static void
+ RISCOS_WimpToFront(SDL_VideoData *driverdata)
+@@ -851,17 +1018,14 @@ RISCOS_WimpHandleEvent(_THIS, int reason, RISCOS_PollBlock *event)
                  RISCOS_WimpToFront(driverdata);
          } else if (event->click.window == -2 && event->click.icon == driverdata->iconbar_icon) {
              if (event->click.buttons & 2) {
@@ -234,9 +245,11 @@
          break;
      case 3:  /* Close_Window_Request: SDL sends SDL_QUIT when the last
                  window is closed (unless SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE
+diff --git a/src/video/riscos/SDL_riscoswindow.c b/src/video/riscos/SDL_riscoswindow.c
+index f589702..ff01b81 100644
 --- a/src/video/riscos/SDL_riscoswindow.c
 +++ b/src/video/riscos/SDL_riscoswindow.c
-@@ -60,6 +60,7 @@
+@@ -61,6 +61,7 @@ static const int riscos_wimp_messages[] = { 8 /* Message_PreQuit */, 0x400C1 /*
  extern char *program_invocation_name, *program_invocation_short_name;
  static char riscos_app_name[64];
  static char riscos_app_sprite[13];
@@ -244,7 +257,7 @@
  
  static int
  RISCOS_WimpSpriteExists(const char *name)
-@@ -101,6 +102,7 @@
+@@ -102,6 +103,7 @@ RISCOS_FindAppIdentity(void)
          }
      }
      if (leaf && leaf[1]) {
@@ -252,7 +265,7 @@
          SDL_strlcpy(riscos_app_sprite, leaf, sizeof(riscos_app_sprite));
          SDL_strlcpy(riscos_app_name, leaf + 1, sizeof(riscos_app_name));
      } else if (program_invocation_short_name && *program_invocation_short_name) {
-@@ -121,6 +123,15 @@
+@@ -122,6 +124,15 @@ RISCOS_AppName(void)
      return riscos_app_name;
  }
  
@@ -268,9 +281,11 @@
  int
  RISCOS_WimpReadEig(int var)
  {
+diff --git a/src/video/riscos/SDL_riscoswindow.h b/src/video/riscos/SDL_riscoswindow.h
+index 1f72c3d..97a515f 100644
 --- a/src/video/riscos/SDL_riscoswindow.h
 +++ b/src/video/riscos/SDL_riscoswindow.h
-@@ -105,6 +105,7 @@
+@@ -105,6 +105,7 @@ extern int RISCOS_WimpStart(_THIS);
  extern void RISCOS_WimpQuit(_THIS);
  /* 2026: the program's name, from its application directory (see window.c) */
  extern const char *RISCOS_AppName(void);

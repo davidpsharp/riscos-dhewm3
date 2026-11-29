@@ -1,34 +1,13 @@
+After a screen mode change to a smaller desktop, the desktop window is moved back onto the
+screen if any of it, title bar included, is now off it (the top left first). It was left out
+of reach. Done at the first null event after Message_ModeChange, since the Wimp's own
+Open_Window_Requests for the new mode come after the message and would undo it.
+
+diff --git a/src/video/riscos/SDL_riscosevents.c b/src/video/riscos/SDL_riscosevents.c
+index 50ba4c4..1a2b6e9 100644
 --- a/src/video/riscos/SDL_riscosevents.c
 +++ b/src/video/riscos/SDL_riscosevents.c
-@@ -113,6 +113,8 @@
-         break;
-     case 0x400C1: /* Message_ModeChange: the desktop's screen mode changed */
-         RISCOS_UpdateEigs(_this);                /* OS units per pixel may have too */
-+        ((SDL_VideoData *)_this->driverdata)->rel_discard = SDL_TRUE;  /* the window
-+                                                    and the pointer moved: not a move */
-         RISCOS_PointerBoxReset();                /* the mouse's box is the new screen now;
-                                                     the next poll raises its bottom again */
-         RISCOS_DesktopModeChanged(_this);        /* SDL's desktop display mode */
-@@ -531,6 +533,18 @@
-         vdata->rel_have_last = SDL_FALSE;
-         return SDL_FALSE;
-     }
-+    if (vdata->rel_discard) {
-+        /* 2026: after a mode change the pointer is somewhere else in OS
-+           units and so is the window: start again from the middle */
-+        vdata->rel_discard = SDL_FALSE;
-+        vdata->rel_rest_x = vdata->rel_rest_y = 0;
-+        vdata->rel_have_last = SDL_FALSE;
-+        if (!vdata->abs_pointer) {
-+            RISCOS_WindowToScreen(_this, window, &m, window->w / 2, window->h / 2, &cx, &cy);
-+            RISCOS_SetPointerPosition(cx, cy);
-+        }
-+        return SDL_TRUE;
-+    }
-     if (vdata->abs_pointer) {
-         /* RoMac: from the last reading (see RISCOS_PointerIsAbsolute) */
-         cx = vdata->rel_have_last ? vdata->rel_last_x : osx;
-@@ -969,6 +983,10 @@
+@@ -1061,6 +1061,10 @@ RISCOS_WimpHandleEvent(_THIS, int reason, RISCOS_PollBlock *event)
  
      switch (reason) {
      case 0:  /* Null */
@@ -39,29 +18,32 @@
          return 0;
      case 13: /* Pollword_NonZero: SDL_SendWakeupEvent from another thread */
          if (driverdata->wakeup_pollword)
+diff --git a/src/video/riscos/SDL_riscosvideo.h b/src/video/riscos/SDL_riscosvideo.h
+index 2bff316..c2b423e 100644
 --- a/src/video/riscos/SDL_riscosvideo.h
 +++ b/src/video/riscos/SDL_riscosvideo.h
-@@ -53,6 +53,8 @@
-                                    a window pixel, in screen pixels x window size) */
-     SDL_bool abs_pointer;       /* 2026: the pointer goes where the host's is (RoMac) */
-     SDL_bool rel_have_last;     /* 2026: rel_last_x, y hold the last reading (OS units) */
-+    SDL_bool rel_discard;       /* 2026: the mode changed: the next reading isn't a move */
+@@ -53,6 +53,7 @@ typedef struct SDL_VideoData
+                                    less than a screen pixel) */
+     SDL_bool rel_discard;       /* 2026: the next reading isn't a move (relative mode
+                                    just taken, or the screen mode changed) */
 +    SDL_bool keep_on_screen;    /* 2026: the mode changed: see RISCOS_WimpKeepOnScreen */
-     int rel_last_x, rel_last_y;
      int buttons_inside;         /* buttons pressed while over our window */
      int pending_clicks;         /* Mouse_Click buttons not yet reported (short clicks) */
+     int pending_click_x, pending_click_y;   /* where the last of them happened (OS units) */
+diff --git a/src/video/riscos/SDL_riscoswindow.c b/src/video/riscos/SDL_riscoswindow.c
+index 96724f1..093d456 100644
 --- a/src/video/riscos/SDL_riscoswindow.c
 +++ b/src/video/riscos/SDL_riscoswindow.c
-@@ -768,6 +768,47 @@
+@@ -805,6 +805,47 @@ RISCOS_KeepsRenderSize(SDL_Window *window)
      return (d && d->render_w) ? SDL_TRUE : SDL_FALSE;
  }
  
 +/* 2026: after a mode change, move the desktop window back onto the
 +   screen if any of it (title bar and all) is now off it, the top left
-+   first: going from a big desktop (RoMac full screen) to a small one left
-+   it out of reach. At the first null event after the change (from
-+   SDL_riscosevents.c): the Wimp's own Open_Window_Requests for the new
-+   mode come after Message_ModeChange and would put it back. */
++   first: going from a big desktop to a smaller one left it out of reach.
++   At the first null event after the change (from SDL_riscosevents.c): the
++   Wimp's own Open_Window_Requests for the new mode come after
++   Message_ModeChange and would put it back. */
 +void
 +RISCOS_WimpKeepOnScreen(_THIS)
 +{
@@ -100,7 +82,7 @@
  /* 2026: see SDL_riscoswindow.h. A desktop window is fitted to the new
     mode's OS units per pixel (and window scale), so the picture and the
     mouse stay right across a change between 90 and 180 dpi. A full window
-@@ -788,6 +829,8 @@
+@@ -825,6 +866,8 @@ RISCOS_WindowModeChanged(_THIS)
          return;
      if (!vdata->full_window) {
          RISCOS_WimpFitWindow(_this, window);
@@ -109,9 +91,11 @@
          return;
      }
      d = (SDL_WindowData *) window->driverdata;
+diff --git a/src/video/riscos/SDL_riscoswindow.h b/src/video/riscos/SDL_riscoswindow.h
+index 97a515f..fa83f6e 100644
 --- a/src/video/riscos/SDL_riscoswindow.h
 +++ b/src/video/riscos/SDL_riscoswindow.h
-@@ -85,6 +85,7 @@
+@@ -85,6 +85,7 @@ extern SDL_bool RISCOS_KeepsRenderSize(SDL_Window *window);
  /* 2026: the desktop's mode changed: the desktop window is fitted to it (a
     full window to the new screen size) */
  extern void RISCOS_WindowModeChanged(_THIS);

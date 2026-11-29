@@ -1,6 +1,14 @@
+Ticked options on the icon bar menu, between Help and Quit, from the hint or system
+variable SDL_RISCOS_MENU_OPTIONS: "Label=Variable;..." (at most 4, labels up to 11
+characters). Choosing one sets its variable to "on" or "off" for the program to read; the
+ticks are read from the variables each time the menu opens, so the program can change them
+too. Doom 3 uses it for Shadows and Full screen, which the player can change while playing.
+
+diff --git a/src/video/riscos/SDL_riscosevents.c b/src/video/riscos/SDL_riscosevents.c
+index a59eab8..441acd3 100644
 --- a/src/video/riscos/SDL_riscosevents.c
 +++ b/src/video/riscos/SDL_riscosevents.c
-@@ -784,10 +784,66 @@
+@@ -773,10 +773,66 @@ RISCOS_InitEvents(_THIS)
     SDL_RISCOS_APP_PURPOSE, SDL_RISCOS_APP_AUTHOR, SDL_RISCOS_APP_PORTED_BY
     and SDL_RISCOS_APP_VERSION. The blocks stay static: the Wimp reads them
     for as long as the menu is open. */
@@ -70,7 +78,7 @@
  static int riscos_info_window = -1;
  static int riscos_info_task;            /* the task it belongs to */
  
-@@ -921,16 +977,28 @@
+@@ -910,16 +966,28 @@ RISCOS_IconbarMenu(_THIS, int x)
      riscos_iconbar_menu[3] = 0x00070207;    /* title fg 7, bg 2, work fg 7, bg 0 */
      riscos_iconbar_menu[4] = SDL_max(160, 16 * (int)SDL_strlen(title) + 32);
      riscos_iconbar_menu[5] = 44;            /* item height */
@@ -104,7 +112,7 @@
      riscos_iconbar_menu[7] |= 0x100;                    /* title indirected */
      riscos_iconbar_menu[7 + 6 * (n - 1)] |= 0x80;       /* last item */
      regs.r[1] = (int)riscos_iconbar_menu;
-@@ -946,8 +1014,13 @@
+@@ -935,8 +1003,13 @@ RISCOS_IconbarMenuSelection(_THIS, const int *selection)
      _kernel_swi_regs regs;
      int mouse[5];
  

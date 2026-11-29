@@ -12,12 +12,13 @@ A=build/riscos/app/!dhewm3
 rm -rf "$A"
 mkdir -p "$A"
 cp -r riscos/app/!dhewm3/. "$A"/
-arm-riscos-gnueabihf-strip -o build/riscos/dhewm3.stripped build/riscos/dhewm3
-elf2aif -e build/riscos/dhewm3.stripped "$A/dhewm3,ff8" >/dev/null
-rm build/riscos/dhewm3.stripped
+# the game: a mixed program (Mesa from !MesaLibs), so it stays an ELF file (&E1F), stripped;
+# !SharedLibs runs it
+arm-riscos-gnueabihf-strip -o "$A/dhewm3,e1f" build/riscos/dhewm3
 cp build/launcher/launcher,ff8 "$A/!RunImage,ff8"
 cp "$RISCOS_DEVKIT/riscos/PThrTicker,ffa" "$A/"
-# riscos-mesa's DAClamp (lifts RISC OS 5's 128 MB cap on dynamic areas; Game runs it)
+# riscos-mesa's DAClamp (lifts RISC OS 5's 128 MB cap on dynamic areas; Game runs it, as
+# !MesaLibs' !Boot does)
 cp "$RISCOS_DEVKIT/riscos/!MesaLibs/DAClamp,ffc" "$A/"
 # the GPL-3 licence text, which the binary is distributed under
 cp dhewm3/COPYING.txt "$A/COPYING,fff"

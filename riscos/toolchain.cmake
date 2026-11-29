@@ -8,11 +8,19 @@ set(CMAKE_C_FLAGS_INIT "-mfpu=neon -mfloat-abi=hard -mtune=cortex-a72 -fstack-cl
 set(CMAKE_CXX_FLAGS_INIT "-mfpu=neon -mfloat-abi=hard -mtune=cortex-a72 -fstack-clash-protection -include ${CMAKE_CURRENT_LIST_DIR}/compat/riscos_compat.h")
 
 set(_devkit $ENV{RISCOS_DEVKIT})
-# SDL 2 from the devkit, static. Its GL windows go through EGL to RISC3D where RISC3D has a
-# driver (Linux3D under RoMac and RISC OS on Linux), else OSMesa in software. libMesaGPU is
-# the Pi 4's GPU driver (V3DRender); it's only used where RISC3D has loaded V3DRender.
-# riscos/sdl2/build.sh's SDL (riscos-mesa's, plus the ioquake3 port's fixes: icon bar menu
-# with Info and Help, RoMac's absolute pointer for mouse look) when it's built, else the devkit's.
+# A mixed program (riscos-crossdev docs/MIXED.md, the devkit's docs/porting/mixed.md):
+# UnixLib, libstdc++, SDL and OpenAL linked in, but Mesa (libEGL, libOSMesa and libMesaGPU, the
+# Pi 4's GPU driver) loaded from !MesaLibs, so that a newer !MesaLibs reaches the game without a
+# new build. riscos.cmake links every program -static: -rdynamic instead makes it mixed.
+# libMesaGPU is used only where RISC3D has loaded V3DRender; RISC3D decides, not the program.
+execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=mixed-stubs
+  OUTPUT_VARIABLE _mixed_stubs OUTPUT_STRIP_TRAILING_WHITESPACE)
+# The toolchain links -static unless -rdynamic is given, so riscos.cmake's -static goes, and
+# -rdynamic goes on the game's link line with the shared libraries (SDL2_LIBRARY): on a link
+# with no shared library (CMake's compiler checks) ld 2.30 crashes.
+set(CMAKE_EXE_LINKER_FLAGS_INIT "")
+# SDL: riscos/sdl2/build.sh's (riscos-mesa's RISC OS SDL with this port's patches), static,
+# else the devkit's static one.
 get_filename_component(_sdl_stage ${CMAKE_CURRENT_LIST_DIR}/../build/riscos-sdl2/stage ABSOLUTE)
 if(EXISTS ${_sdl_stage}/lib/libSDL2.a)
   set(_sdl_lib ${_sdl_stage}/lib/libSDL2.a)
@@ -22,6 +30,13 @@ else()
   set(_sdl_inc ${_devkit}/include/SDL2)
 endif()
 set(SDL2_INCLUDE_DIR ${_sdl_inc} CACHE PATH "")
-set(SDL2_LIBRARY "${_sdl_lib};${_devkit}/lib/libEGL.a;${_devkit}/lib/libOSMesa.a;-Wl,-u,riscos_mesa_gpu;${_devkit}/lib/libMesaGPU.a;stdc++;${_devkit}/lib/libz.a;m" CACHE STRING "")
+if(DEFINED ENV{D3_STATIC})
+  # for comparison: Mesa linked in, as before (riscos/build.sh with D3_STATIC=1 and B=...)
+  set(SDL2_LIBRARY "-static;${_sdl_lib};${_devkit}/lib/libEGL.a;${_devkit}/lib/libOSMesa.a;-Wl,-u,riscos_mesa_gpu;${_devkit}/lib/libMesaGPU.a;stdc++;${_devkit}/lib/libz.a;m" CACHE STRING "")
+else()
+  set(SDL2_LIBRARY "-rdynamic;-Wl,-rpath-link=${_mixed_stubs};${_sdl_lib};-L${_devkit}/lib/shared;-lEGL;-lOSMesa;-lMesaGPU;-ldl;${_devkit}/lib/libz.a;m" CACHE STRING "")
+endif()
+# OpenAL Soft, static: it plays through SDL, which is linked in (the shared one would bring a
+# second, shared SDL)
 set(OPENAL_INCLUDE_DIR ${_devkit}/include CACHE PATH "")
 set(OPENAL_LIBRARY ${_devkit}/lib/libopenal.a CACHE FILEPATH "")

@@ -10,6 +10,16 @@ RMEnsure SharedUnixLibrary 1.16 Error dhewm3 needs SharedUnixLibrary 1.16 or lat
 RMEnsure ARMEABISupport 1.03 IfThere System:Modules.ARMEABISupport Then RMLoad System:Modules.ARMEABISupport
 RMEnsure ARMEABISupport 1.03 Error dhewm3 needs ARMEABISupport 1.03 or later (from PackMan)
 RMEnsure RISC3D 0.05 Error dhewm3 needs RISC3D 0.05 or later (from PackMan) to draw with the GPU: without it Doom 3 would be far too slow to play
+| The game loads Mesa (OpenGL, EGL and the Pi 4's GPU driver) from !MesaLibs through !SharedLibs'
+| loader (a "mixed" program), so a newer !MesaLibs reaches it without a new dhewm3. Booting
+| !MesaLibs puts the loader into !SharedLibs if it's missing.
+If "<SharedLibs$Dir>" = "" Then IfThere Boot:Resources.!SharedLibs.!Boot Then Run Boot:Resources.!SharedLibs.!Boot
+If "<MesaLibs$Dir>" = "" Then IfThere Boot:Resources.!MesaLibs.!Boot Then Run Boot:Resources.!MesaLibs.!Boot
+If "<MesaLibs$Dir>" = "" Then Error dhewm3 needs !MesaLibs (20.3.5-26 or later, from PackMan) in !Boot.Resources
+Unset dhewm3$SO2
+IfThere SharedLibs:lib.ld-riscos-eabihf/so Then Set dhewm3$SO2 1
+If "<dhewm3$SO2>" = "" Then Error dhewm3 needs !SharedLibs with ld-riscos/so/2 in !Boot.Resources: install !MesaLibs 20.3.5-26 or later from PackMan, which provides it
+Unset dhewm3$SO2
 
 WimpSlot -min 6144K -max 6144K
 Run <dhewm3$Dir>.!RunImage %*0

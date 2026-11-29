@@ -1,11 +1,11 @@
 #!/bin/sh
 # RISC OS port, copyright David Sharp 2026. GPL-3.0 (see dhewm3/COPYING.txt).
 # Builds SDL 2.32.10 for RISC OS: upstream's source, riscos-mesa's RISC OS overlay
-# (overlay/, a copy: see overlay/SOURCE) and then this port's own fixes (patches/,
-# which should go to riscos-mesa in time). Run inside the doom3-riscos image:
+# (overlay/, a copy: see overlay/SOURCE) and then this port's own fixes (patches/, offered to
+# riscos-mesa: see patches/README.md). Run inside the doom3-riscos-26 image:
 #   riscos/sdk.sh riscos/sdl2/build.sh
-# The library and headers go in build/riscos-sdl2-r3d/stage, which
-# riscos/cmake/SDL2 uses instead of the devkit's libSDL2.a when it's there.
+# The library and headers go in build/riscos-sdl2/stage, which riscos/toolchain.cmake links
+# into the game (static) instead of the devkit's SDL.
 # Configured as riscos-mesa's build/build-sdl2.sh does it (with GL through OSMesa and
 # EGL, from the devkit), so that SDL_RISCOS_FB_OVERLAY works.
 set -e
