@@ -1,0 +1,17 @@
+RISC OS port, 2026: the pointer stays hidden over the window after F12's command line. Back
+in the desktop, the Wimp shows the pointer again and redraws the screen; the pointer hadn't
+left the window, so nothing hid it. Each redraw of the window now applies the hidden state.
+
+--- a/src/video/riscos/SDL_riscosevents.c	2026-11-29 11:17:19
++++ b/src/video/riscos/SDL_riscosevents.c	2026-11-29 11:17:19
+@@ -1083,6 +1083,10 @@
+         break;
+     case 1:  /* Redraw_Window_Request */
+         if (event->window == driverdata->wimp_window && driverdata->wimp_sdl_window) {
++            /* the Wimp turns the pointer back on when it redraws the screen
++               (after F12's command line, say) while it may still be over the
++               window: hide it again if it should be hidden */
++            RISCOS_ApplyPointerVisibility(_this);
+ #if SDL_VIDEO_OPENGL_OSMESA
+             /* a GL window: EGL's redraw (its frame, or its overlay) */
+             if (RISCOS_GL_Redraw(_this, driverdata->wimp_sdl_window, &event->redraw))
