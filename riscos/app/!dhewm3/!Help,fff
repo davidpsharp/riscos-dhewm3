@@ -1,4 +1,4 @@
-dhewm3 for RISC OS, version 0.2.4
+dhewm3 for RISC OS, version 0.2.5
 =================================
 
 dhewm3 is the Doom 3 engine (id Software's GPL source, kept up by the dhewm3
@@ -12,13 +12,19 @@ What changed in each version: the Changes file in !dhewm3.
 
 It runs on:
 - a Raspberry Pi 4 running RISC OS 5.30, drawing on its GPU through RISC3D
-  0.22 (V3DRender 0.37). The demo and the full game play at about 10 to 15
-  frames a second in an 800 x 600 window. Tested on a 4 GB Pi 4;
+  0.34 (V3DRender 0.47). The full game plays at about 19 frames a second at
+  the start of Mars City in an 800 x 600 window. Tested on a 4 GB Pi 4;
 - RISC OS on Linux, on a machine whose GPU Linux drives (not yet tested).
 
-You need !RISC3D (0.22 or later on a Pi 4) in !Boot.Resources, and
-SharedUnixLibrary (1.16 or later) and ARMEABISupport (1.03 or later). PackMan
-installs all three for you. If RISC3D is there but isn't drawing with the
+You need, in !Boot.Resources, !RISC3D (0.34 or later on a Pi 4), !MesaLibs
+(20.3.5-26 or later: the OpenGL libraries, shared by RISC OS programs that use
+them) and !SharedLibs, and the modules SharedUnixLibrary (1.16 or later) and
+ARMEABISupport (1.03 or later). PackMan installs them all for you; restart the
+computer after installing them. PackMan needs to be version 0.9.8 or later
+(0.9.7 doesn't list !MesaLibs), with two sources: Andy Youll's
+(https://adyoull.github.io/riscos-packages/pkg/index), for RISC3D and
+MesaLibs, and riscos.info's (http://www.riscos.info/packages/pkg/raspberrypi),
+for SharedLibs. If RISC3D is there but isn't drawing with the
 GPU, the game says so when it starts: it could run in software, but at under
 a frame a second, so choose Quit, then install or update RISC3D and restart.
 

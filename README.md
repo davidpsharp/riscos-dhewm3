@@ -11,10 +11,9 @@ RISC3D.
 Home page: https://davidsharp.com/riscos/doom3/
 Contact (questions, bug reports): https://davidsharp.com/contact/ or this repository's issues.
 
-**Status (version 0.2.4, 27 November 2026; in testing):** the free demo and the full game both play.
-- **Raspberry Pi 4 (RISC OS 5.30, RISC3D with V3DRender 0.37 or 0.39):** the demo plays at about
-  12 fps in an 800x600 window. The full game plays too, at about 10 to 15 fps
-  in Mars City (more in smaller rooms): on a Pi the launcher gives the GPU a 1 GB buffer area and uses smaller textures,
+**Status (version 0.2.5, 29 November 2026; in testing):** the free demo and the full game both play.
+- **Raspberry Pi 4 (RISC OS 5.30, RISC3D 0.34 with V3DRender 0.47):** in an 800x600 window the
+  full game plays at about 19 fps at the start of Mars City (0.2.4, with Mesa linked in: about 11): on a Pi the launcher gives the GPU a 1 GB buffer area and uses smaller textures,
   so it needs about 700 MB of free memory (a 2 GB or bigger Pi 4; tested on 4 GB). See
   [docs/full-game-gpu-buffers.md](docs/full-game-gpu-buffers.md). Shadows are off at first on
   a Pi 4 (about 16.5 instead of 25 fps with them); a Shadows tick in the icon bar menus turns
@@ -33,10 +32,13 @@ How the full game's GPU memory problem was found and fixed is in
 From the home page, from PackMan (package dhewm3), or from this repository's Releases page:
 `dhewm3-riscos-<version>.zip`, a RISC OS zip (types kept by SparkFS, !SparkPlug or Info-ZIP
 UnZip) holding `!dhewm3`. It needs RISC OS 5 on ARMv7 or later, SharedUnixLibrary and
-ARMEABISupport, and on a Pi 4 RISC3D 0.22 or later in `!Boot.Resources` (PackMan installs them).
+ARMEABISupport, and in `!Boot.Resources` !MesaLibs 20.3.5-26 or later, !SharedLibs and, on a Pi 4,
+RISC3D 0.34 or later. PackMan (0.9.8 or later) installs them, from Andy Youll's source and
+riscos.info's.
 
 ## Building
-GCCSDK cross-compiler in Docker (image `doom3-riscos`, with riscos-mesa's devkit):
+GCCSDK cross-compiler in Docker (image `doom3-riscos-26`: riscos-crossdev 1.14 with riscos-mesa's
+20.3.5-26 devkit; the game links Mesa from !MesaLibs, or links it in with `D3_STATIC=1`):
 - `riscos/sdk.sh riscos/sdl2/build.sh`: SDL 2 with the RISC OS patches in `riscos/sdl2/patches`;
 - `riscos/sdk.sh riscos/build.sh`: the game;
 - `riscos/sdk.sh riscos/package.sh`: the app, in `build/riscos/app/!dhewm3`.
