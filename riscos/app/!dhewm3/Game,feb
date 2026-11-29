@@ -17,9 +17,10 @@ RMEnsure DigitalRenderer 0.55 IfThere System:Modules.DRenderer Then RMLoad Syste
 Set XDG_DATA_HOME /|<dhewm3$Dir>/home
 Set XDG_CONFIG_HOME /|<dhewm3$Dir>/home
 
-| The game's icon bar menu: Shadows, ticked while dhewm3$Shadows is "on" (the launcher sets it;
-| the game follows it as it changes).
-Set SDL_RISCOS_MENU_OPTIONS Shadows=dhewm3$Shadows
+| The game's icon bar menu: Shadows and Full screen, ticked while dhewm3$Shadows and
+| dhewm3$FullScreen are "on" (the launcher sets them; the game follows them as they change, and
+| the launcher saves them when the game ends).
+Set SDL_RISCOS_MENU_OPTIONS Shadows=dhewm3$Shadows;Full screen=dhewm3$FullScreen
 
 | The heap is a dynamic area, so the slot only holds the program.
 WimpSlot -min 64000K -max 64000K

@@ -297,6 +297,93 @@ const char *Posix_Cwd( void ) {
 	return cwd;
 }
 
+#ifdef __riscos__
+/* RISC OS port: at each start, log the versions of everything the game depends on (from each
+   module's help string), the package's version (dhewm3$Version, set by the launcher), and the
+   GPU's buffer area, so a user's log says what they were running. */
+static void riscos_module_version( const char *name, char *out, int size ) {
+	_kernel_swi_regs r;
+	r.r[0] = 18;	// OS_Module 18: look up a module by name
+	r.r[1] = (int)name;
+	if ( _kernel_swi( OS_Module, &r, &r ) != NULL ) {
+		snprintf( out, size, "not loaded" );
+		return;
+	}
+	const char *base = (const char *)r.r[3];
+	unsigned help = *(const unsigned *)( base + 0x14 );
+	if ( help == 0 ) {
+		snprintf( out, size, "loaded (no version)" );
+		return;
+	}
+	// "Name<tabs>1.23 (01 Jan 2026) ...": skip the name, tidy the tabs into single spaces
+	const char *text = base + help;
+	while ( *text > ' ' ) {
+		text++;
+	}
+	int n = 0;
+	bool space = false;
+	for ( ; *text && n < size - 1; text++ ) {
+		if ( *text < ' ' && *text != '\t' ) {
+			break;	// the first line only (some modules' help goes on to a description)
+		}
+		bool const blank = *text == '\t' || *text == ' ';
+		if ( blank ) {
+			space = n > 0;
+			continue;
+		}
+		if ( space && n < size - 2 ) {
+			out[n++] = ' ';
+		}
+		space = false;
+		out[n++] = *text;
+	}
+	out[n] = '\0';
+}
+
+static void riscos_log_versions( void ) {
+	static const char *const modules[] = {
+		"UtilityModule", "SharedUnixLibrary", "ARMEABISupport", "RISC3D", "V3DRender", "Linux3D",
+		"PThreadTicker", "SharedSoundBuffer", "StreamManager", "DigitalRenderer", NULL
+	};
+	const char *package = getenv( "dhewm3$Version" );
+	common->Printf( "RISC OS port: !dhewm3 %s\n", package && *package ? package : "(version not set: not started by its launcher)" );
+	for ( int i = 0; modules[i]; i++ ) {
+		char version[160];
+		riscos_module_version( modules[i], version, sizeof version );
+		common->Printf( "  %-18s %s\n", idStr::Cmp( modules[i], "UtilityModule" ) == 0 ? "RISC OS" : modules[i], version );
+	}
+	_kernel_swi_regs r;
+	r.r[0] = 6;	// OS_ReadDynamicArea 6: the free pool
+	if ( _kernel_swi( OS_ReadDynamicArea, &r, &r ) == NULL ) {
+		unsigned const mb = (unsigned)r.r[1] >> 20;
+		common->Printf( "  free memory        %u MB%s\n", mb, mb >= 2047 ? " or more" : "" );
+	}
+	const char *size = getenv( "V3DRender$Size" );
+	common->Printf( "  V3DRender$Size     %s\n", size && *size ? size : "(unset)" );
+	// *V3DRender's "Buffer memory" line: how big the GPU's buffer area can get
+	r.r[0] = 18;
+	r.r[1] = (int)"V3DRender";
+	if ( _kernel_swi( OS_Module, &r, &r ) == NULL && _kernel_oscli( "V3DRender { > <dhewm3$Dir>.gpustatus }" ) >= 0 ) {
+		FILE *f = fopen( "/<dhewm3$Dir>/gpustatus", "r" );
+		if ( f ) {
+			char line[256];
+			while ( fgets( line, sizeof line, f ) ) {
+				char *text = line;
+				while ( *text == '\r' || *text == '\n' ) {	// its lines end LF CR
+					text++;
+				}
+				text[strcspn( text, "\r\n" )] = '\0';
+				if ( idStr::Cmpn( text, "Buffer memory", 13 ) == 0 || idStr::Cmpn( text, "Files open", 10 ) == 0 ) {
+					common->Printf( "  V3DRender: %s\n", text );
+				}
+			}
+			fclose( f );
+		}
+		remove( "/<dhewm3$Dir>/gpustatus" );
+	}
+}
+#endif
+
 /*
 =================
 Sys_Init
@@ -310,6 +397,9 @@ void Sys_Init( void ) {
 	com_pid.SetInteger( getpid() );
 	common->Printf( "pid: %d\n", com_pid.GetInteger() );
 	common->Printf( "%d MB System Memory\n", Sys_GetSystemRam() );
+#ifdef __riscos__
+	riscos_log_versions();
+#endif
 }
 
 /*

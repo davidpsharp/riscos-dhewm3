@@ -116,7 +116,14 @@ The file was renamed from unzip.c to unzip.cpp so we can use C++ functions from 
 
 
 #ifndef UNZ_BUFSIZE
+#ifdef __riscos__
+/* RISC OS port: each refill is an fseek and an fread, one file read call; with 16 KB reads the
+   DDS textures of Mars City 1 (~2,000 files) took ~33 s to read on a Pi 4. The buffer is
+   no bigger than the file's compressed size (see unzOpenCurrentFile3). */
+#define UNZ_BUFSIZE (262144)
+#else
 #define UNZ_BUFSIZE (16384)
+#endif
 #endif
 
 #ifndef UNZ_MAXFILENAMEINZIP
@@ -1396,7 +1403,12 @@ extern int ZEXPORT unzOpenCurrentFile3(unzFile file, int* method,
     if (pfile_in_zip_read_info==NULL)
         return UNZ_INTERNALERROR;
 
+#ifdef __riscos__
+    pfile_in_zip_read_info->read_buffer=(char*)ALLOC(s->cur_file_info.compressed_size < UNZ_BUFSIZE
+        ? (uInt)s->cur_file_info.compressed_size + 1 : UNZ_BUFSIZE);
+#else
     pfile_in_zip_read_info->read_buffer=(char*)ALLOC(UNZ_BUFSIZE);
+#endif
     pfile_in_zip_read_info->offset_local_extrafield = offset_local_extrafield;
     pfile_in_zip_read_info->size_local_extrafield = size_local_extrafield;
     pfile_in_zip_read_info->pos_local_extrafield=0;

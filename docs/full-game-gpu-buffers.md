@@ -6,7 +6,10 @@ frame. There were two causes, both in how much of V3DRender's buffer area the ga
 
 1. **The area is too small.** V3DRender's default buffer area is 256 MB; the full game holds about
    810-860 MB of GPU buffers (about 4,900 of them) with its full-size textures. The demo needs
-   about 125 MB. This is real memory, not a leak: it stayed flat for 14 minutes in play, and no
+   about 700 MB with its full-size textures and about 410 MB with the launcher's smaller ones
+   (an earlier "125 MB" was measured with extra texture settings in the test machine's own
+   demo/autoexec.cfg, which a fresh install doesn't have; 0.2.3 crashed with the demo on a
+   256 MB area, and 0.2.4's launcher treats the demo like the full game). This is real memory, not a leak: it stayed flat for 14 minutes in play, and no
    buffer was held by a job.
 2. **The area fragments.** Even in a 1 GB area, buffers were refused with 230 MB free, because
    V3DRender aligns each buffer of 16 pages or more to 16 pages, and of 256 pages or more to 256

@@ -9,7 +9,7 @@ RMEnsure SharedUnixLibrary 1.16 IfThere System:Modules.SharedULib Then RMLoad Sy
 RMEnsure SharedUnixLibrary 1.16 Error dhewm3 needs SharedUnixLibrary 1.16 or later (from PackMan)
 RMEnsure ARMEABISupport 1.03 IfThere System:Modules.ARMEABISupport Then RMLoad System:Modules.ARMEABISupport
 RMEnsure ARMEABISupport 1.03 Error dhewm3 needs ARMEABISupport 1.03 or later (from PackMan)
-RMEnsure RISC3D 0.05 Error dhewm3 needs !RISC3D (RISC3D 0.05 or later) in !Boot.Resources, to draw with the GPU
+RMEnsure RISC3D 0.05 Error dhewm3 needs RISC3D 0.05 or later (from PackMan) to draw with the GPU: without it Doom 3 would be far too slow to play
 
 WimpSlot -min 6144K -max 6144K
 Run <dhewm3$Dir>.!RunImage %*0

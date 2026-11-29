@@ -48,7 +48,7 @@
 int __riscosify_control = __RISCOSIFY_NO_SUFFIX;
 
 #ifndef LAUNCHER_VERSION
-#define LAUNCHER_VERSION "0.2.3"
+#define LAUNCHER_VERSION "0.2.4"
 #endif
 
 namespace {
@@ -189,7 +189,7 @@ void Create_Info_Window(void)
 	}
 }
 
-struct {
+template <int Items> struct MenuBlock {
 	char title[12];
 	unsigned char colours[4];
 	int width, height, gap;
@@ -198,38 +198,96 @@ struct {
 		int submenu;
 		unsigned icon_flags;
 		char text[12];
-	} items[4];
-} Menu;
+	} items[Items];
+};
 
-enum { MenuInfo, MenuHelp, MenuShadows, MenuQuit, MenuItems };
+enum { MenuInfo, MenuHelp, MenuShadows, MenuFullScreen, MenuWindowSize, MenuQuit, MenuItems };
+MenuBlock<MenuItems> Menu;
+
+// The window sizes on the Window size submenu (the game's r_customWidth x r_customHeight). Sizes
+// bigger than the desktop are shaded. Full screen keeps the desktop's own screen mode
+// (r_fullscreenDesktop 1), so the size applies only to the window.
+struct WindowSize { int width, height; };
+WindowSize const WindowSizes[] = {
+	{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 1024}, {1600, 900}, {1920, 1080}
+};
+int const WindowSizeCount = sizeof(WindowSizes) / sizeof(WindowSizes[0]);
+MenuBlock<WindowSizeCount> SizeMenu;
 
 // Shadows (r_shadows) follow the system variable dhewm3$Shadows, "on" or "off": the game reads
 // it while it runs (sys/events.cpp), and its own icon bar menu has the same Shadows item (SDL's
 // SDL_RISCOS_MENU_OPTIONS, set in Game). Off by default on a Pi 4 (V3DRender), where they cost
-// about a third of each frame; on elsewhere. The choice is kept in Choices:dhewm3.Shadows.
+// about a third of each frame; on elsewhere. Full screen (dhewm3$FullScreen, "on" or "off") and
+// the window size (dhewm3$WindowSize, "<width>x<height>") are passed to the game when it starts;
+// Alt+Return or the game's own settings change them only until it quits. The choices are kept
+// in Choices:dhewm3.Choices.
 bool Shadows_On(void);
+bool Full_Screen_On(void);
+WindowSize Window_Size(void);
+
+template <int Items> void Init_Menu(MenuBlock<Items> & menu, char const * title, char const * const * names, int width)
+{
+	memset(&menu, 0, sizeof(menu));
+	strncpy(menu.title, title, sizeof(menu.title));
+	menu.colours[0] = 7; menu.colours[1] = 2; menu.colours[2] = 7; menu.colours[3] = 0;
+	menu.width = width;
+	menu.height = 44;
+	for (int i = 0; i < Items; i++) {
+		menu.items[i].submenu = -1;
+		menu.items[i].icon_flags = 0x07000021;
+		strncpy(menu.items[i].text, names[i], sizeof(menu.items[i].text));
+	}
+	menu.items[Items - 1].flags = 0x80;	// the last item
+}
 
 void Build_Menu(void)
 {
-	memset(&Menu, 0, sizeof(Menu));
-	strncpy(Menu.title, AppName, sizeof(Menu.title));
-	Menu.colours[0] = 7; Menu.colours[1] = 2; Menu.colours[2] = 7; Menu.colours[3] = 0;
-	Menu.width = 128;
-	Menu.height = 44;
-	char const * names[MenuItems] = {"Info", "Help", "Shadows", "Quit"};
-	for (int i = 0; i < MenuItems; i++) {
-		Menu.items[i].submenu = i == MenuInfo ? InfoWindow : -1;
-		Menu.items[i].icon_flags = 0x07000021;
-		strncpy(Menu.items[i].text, names[i], sizeof(Menu.items[i].text));
+	char const * names[MenuItems] = {"Info", "Help", "Shadows", "Full screen", "Window size", "Quit"};
+	Init_Menu(Menu, AppName, names, 256);
+	Menu.items[MenuInfo].submenu = InfoWindow;
+	Menu.items[MenuWindowSize].submenu = (int)&SizeMenu;
+	Menu.items[MenuHelp].flags = 2;		// dotted lines around the settings
+	Menu.items[MenuWindowSize].flags = 2;
+	static char size_names[WindowSizeCount][12];
+	char const * sizes[WindowSizeCount];
+	for (int i = 0; i < WindowSizeCount; i++) {
+		snprintf(size_names[i], sizeof(size_names[i]), "%d x %d", WindowSizes[i].width, WindowSizes[i].height);
+		sizes[i] = size_names[i];
 	}
-	Menu.items[MenuHelp].flags = 2;		// dotted lines around Shadows
-	Menu.items[MenuShadows].flags = 2;
-	Menu.items[MenuQuit].flags = 0x80;	// the last item
+	Init_Menu(SizeMenu, "Window size", sizes, 256);
+}
+
+// The desktop's size in pixels (0 x 0 if it can't be read)
+WindowSize Desktop_Size(void)
+{
+	int size[3];
+	static int const vars[] = {11, 12, -1};	// XWindLimit, YWindLimit
+	_kernel_swi_regs regs;
+	regs.r[0] = (int)vars;
+	regs.r[1] = (int)size;
+	if (_kernel_swi(OS_ReadVduVariables, &regs, &regs) != nullptr) {
+		return {0, 0};
+	}
+	return {size[0] + 1, size[1] + 1};
+}
+
+void Set_Tick(unsigned & flags, bool on)
+{
+	flags = (flags & ~1u) | (on ? 1 : 0);
 }
 
 void Menu_Ticks(void)
 {
-	Menu.items[MenuShadows].flags = (Menu.items[MenuShadows].flags & ~1u) | (Shadows_On() ? 1 : 0);
+	Set_Tick(Menu.items[MenuShadows].flags, Shadows_On());
+	Set_Tick(Menu.items[MenuFullScreen].flags, Full_Screen_On());
+	WindowSize const now = Window_Size();
+	WindowSize const desktop = Desktop_Size();
+	for (int i = 0; i < WindowSizeCount; i++) {
+		WindowSize const & size = WindowSizes[i];
+		Set_Tick(SizeMenu.items[i].flags, size.width == now.width && size.height == now.height);
+		bool const too_big = desktop.width > 0 && (size.width > desktop.width || size.height > desktop.height);
+		SizeMenu.items[i].icon_flags = (SizeMenu.items[i].icon_flags & ~(1u << 22)) | (too_big ? 1u << 22 : 0);
+	}
 }
 
 void Open_Menu(int mouse_x)
@@ -237,8 +295,8 @@ void Open_Menu(int mouse_x)
 	Menu_Ticks();
 	_kernel_swi_regs regs;
 	regs.r[1] = (int)&Menu;
-	regs.r[2] = mouse_x - 64;
-	regs.r[3] = 96 + MenuItems * 44;
+	regs.r[2] = mouse_x - 128;
+	regs.r[3] = 96 + MenuItems * 44 + 2 * 24;	// two dotted lines
 	Swi(Wimp_CreateMenu, regs);
 }
 
@@ -1291,6 +1349,7 @@ void Accept_Licence(void)
 }
 
 void Start_Game(void);
+void Play(void);
 
 void Install_Finished(void)
 {
@@ -1305,7 +1364,7 @@ void Install_Finished(void)
 		return;
 	}
 	Show_Message("The Doom 3 demo is installed. Starting the game...", false, {{"OK", ACT_CLOSE}});
-	Start_Game();
+	Play();
 }
 
 /* --- the game ---------------------------------------------------------------------------- */
@@ -1316,7 +1375,12 @@ void Start_Game(void)
 		Tell("dhewm3 is already running.", false);
 		return;
 	}
-	std::string command = "Run " + Os_Variable("dhewm3$Dir") + ".Game " + GameArgs;
+	WindowSize const size = Window_Size();
+	// after Game's own +set r_... (the last one wins), before the caller's arguments
+	std::string command = "Run " + Os_Variable("dhewm3$Dir") + ".Game"
+		+ " +set r_fullscreen " + (Full_Screen_On() ? "1" : "0")
+		+ " +set r_customWidth " + std::to_string(size.width)
+		+ " +set r_customHeight " + std::to_string(size.height) + " " + GameArgs;
 	fprintf(stderr, "launcher: starting the game: %s\n", command.c_str());
 	GameStarting = true;
 	_kernel_swi_regs regs;
@@ -1333,20 +1397,24 @@ void Start_Game(void)
 	Close_Message();
 }
 
-/* --- the Pi 4's GPU memory (V3DRender) for the full game -------------------------------- */
-// Doom 3's full game holds about 830 MB of GPU buffers, but V3DRender's buffer area is 256 MB
-// unless V3DRender$Size says otherwise, and it is sized when V3DRender loads. So before the
-// full game starts on a Pi, the launcher reloads V3DRender with a 1 GB area, if there's the
-// memory for it and no other program has the GPU open. RoMac and RISC OS on Linux don't use
-// V3DRender, and the demo fits in 256 MB. See docs/full-game-gpu-buffers.md.
+/* --- the Pi 4's GPU memory (V3DRender) for the game ------------------------------------- */
+// Doom 3's full game holds about 830 MB of GPU buffers, and even the free demo about 700 MB with
+// its full-size textures (about 410 MB with smaller ones). V3DRender before 0.39 has a fixed 256 MB
+// buffer area unless V3DRender$Size says otherwise, sized when V3DRender loads; a buffer it
+// refuses reaches Mesa as a bad pointer and the game crashes (0.2.3 did this with the demo).
+// So before either starts on a Pi, the launcher makes sure the area can reach 1 GB, reloading
+// V3DRender if it must, when there's the memory for it and no other program has the GPU open.
+// RoMac and RISC OS on Linux don't use V3DRender. See docs/full-game-gpu-buffers.md.
 // Even 1 GB isn't enough for full-size textures to be safe: V3DRender 0.37's buffer placement
 // leaves gaps, and at ~850 MB some buffers were refused (and then the game can crash). So on a
-// Pi the full game's normal, specular and diffuse maps are halved (at most 256x256, specular
+// Pi the game's normal, specular and diffuse maps are halved (at most 256x256, specular
 // 128x128), as Doom 3's own lower quality settings do: ~490 MB at most, tested over five levels
 // and in full screen. Set dhewm3$Textures to "full" to keep them full size.
 int const FullGameAreaMB = 1024;
 int const FullGameFreeMB = 700;	// the game's GPU buffers (~490 MB), its 64 MB slot, and a margin
 int const FullTexturesFreeMB = 960;	// with full-size textures (~860 MB)
+int const DemoFreeMB = 550;	// the demo with smaller textures (~410 MB of GPU buffers), its slot, a margin
+int const DemoFullTexturesFreeMB = 800;	// the demo with full-size textures (~700 MB)
 
 // The texture settings go in a marked block of the game's own autoexec.cfg, which it runs at
 // every start (a +exec on its command line would stop it showing its main menu). The block is
@@ -1405,7 +1473,7 @@ bool V3DRender_Loaded(void)
 
 bool Oscli_Ok(std::string const & command);
 
-std::string SavedShadows;	// what Choices:dhewm3.Shadows holds ("" before it's read or saved)
+std::string SavedChoices;	// what Choices:dhewm3.Choices holds ("" before it's read or saved)
 
 bool Shadows_On(void)
 {
@@ -1417,39 +1485,109 @@ void Set_Shadows(bool on)
 	_kernel_setenv("dhewm3$Shadows", on ? "on" : "off");
 }
 
-// At start: the saved choice, else off on a Pi 4 (V3DRender) and on elsewhere.
-void Load_Shadows_Choice(void)
+bool Full_Screen_On(void)
 {
-	Oscli("IfThere Choices:dhewm3.Shadows Then Obey Choices:dhewm3.Shadows");
-	SavedShadows = Os_Variable("dhewm3$Shadows");
-	if (SavedShadows != "on" && SavedShadows != "off") {
-		Set_Shadows(!V3DRender_Loaded());
-	}
-	fprintf(stderr, "launcher: shadows %s%s\n", Shadows_On() ? "on" : "off",
-		SavedShadows.empty() ? " (the default)" : "");
+	return Os_Variable("dhewm3$FullScreen") == "on";
 }
 
-// After a change (from either menu): kept in <Choices$Write>.dhewm3.Shadows, an Obey file.
-void Save_Shadows_Choice(void)
+void Set_Full_Screen(bool on)
 {
-	std::string const now = Shadows_On() ? "on" : "off";
-	if (now == SavedShadows || Os_Variable("Choices$Write").empty()) {
+	_kernel_setenv("dhewm3$FullScreen", on ? "on" : "off");
+}
+
+WindowSize const DefaultWindowSize = {800, 600};
+
+WindowSize Window_Size(void)
+{
+	WindowSize size = {0, 0};
+	if (sscanf(Os_Variable("dhewm3$WindowSize").c_str(), "%dx%d", &size.width, &size.height) != 2
+		|| size.width < 320 || size.height < 200 || size.width > 8192 || size.height > 8192) {
+		return DefaultWindowSize;
+	}
+	return size;
+}
+
+void Set_Window_Size(WindowSize size)
+{
+	_kernel_setenv("dhewm3$WindowSize", (std::to_string(size.width) + "x" + std::to_string(size.height)).c_str());
+}
+
+std::string Choices_Text(void)
+{
+	WindowSize const size = Window_Size();
+	return std::string("Set dhewm3$Shadows ") + (Shadows_On() ? "on" : "off") + "\n"
+		+ "Set dhewm3$FullScreen " + (Full_Screen_On() ? "on" : "off") + "\n"
+		+ "Set dhewm3$WindowSize " + std::to_string(size.width) + "x" + std::to_string(size.height) + "\n";
+}
+
+// At start: the saved choices (0.2.3 kept only Shadows, in Choices:dhewm3.Shadows); shadows
+// default to off on a Pi 4 (V3DRender) and on elsewhere; windowed, 800 x 600.
+void Load_Choices(void)
+{
+	_kernel_setenv("dhewm3$Shadows", "");
+	Oscli("IfThere Choices:dhewm3.Shadows Then Obey Choices:dhewm3.Shadows");
+	Oscli("IfThere Choices:dhewm3.Choices Then Obey Choices:dhewm3.Choices");
+	std::string const shadows = Os_Variable("dhewm3$Shadows");
+	bool const saved = shadows == "on" || shadows == "off";
+	if (!saved) {
+		Set_Shadows(!V3DRender_Loaded());
+	}
+	Set_Full_Screen(Full_Screen_On());
+	Set_Window_Size(Window_Size());
+	SavedChoices = saved ? Choices_Text() : "";
+	WindowSize const size = Window_Size();
+	fprintf(stderr, "launcher: shadows %s%s, %s, window %d x %d\n", Shadows_On() ? "on" : "off",
+		saved ? "" : " (the default)", Full_Screen_On() ? "full screen" : "windowed", size.width, size.height);
+}
+
+// After a change (from either menu): kept in <Choices$Write>.dhewm3.Choices, an Obey file.
+void Save_Choices(void)
+{
+	std::string const now = Choices_Text();
+	if (now == SavedChoices || Os_Variable("Choices$Write").empty()) {
 		return;
 	}
 	Oscli_Ok("CDir <Choices$Write>.dhewm3");
-	FILE * f = fopen("/<Choices$Write>/dhewm3/Shadows", "w");
+	FILE * f = fopen("/<Choices$Write>/dhewm3/Choices", "w");
 	if (f == nullptr) {
 		return;
 	}
-	fprintf(f, "Set dhewm3$Shadows %s\n", now.c_str());
+	fputs(now.c_str(), f);
 	fclose(f);
-	Oscli_Ok("SetType <Choices$Write>.dhewm3.Shadows Obey");
-	SavedShadows = now;
-	fprintf(stderr, "launcher: saved shadows %s\n", now.c_str());
+	Oscli_Ok("SetType <Choices$Write>.dhewm3.Choices Obey");
+	Oscli("IfThere <Choices$Write>.dhewm3.Shadows Then Delete <Choices$Write>.dhewm3.Shadows");
+	SavedChoices = now;
+	fprintf(stderr, "launcher: saved the choices\n");
 }
 
+// Most the area can grow to, in MB: *V3DRender's "Buffer memory" line says "up to <n>" KB
+// (V3DRender 0.39 defaults to 1 GB, earlier ones to 256 MB); if that can't be read,
+// V3DRender$Size, else 256.
 int GPU_Area_MB(void)
 {
+	Oscli("V3DRender { > <dhewm3$Dir>.gpustatus }");
+	FILE * f = fopen(App_Path("gpustatus").c_str(), "r");
+	int kb = -1;
+	if (f != nullptr) {
+		char line[256];
+		while (fgets(line, sizeof(line), f) != nullptr) {
+			char const * text = line;
+			while (*text == '\r' || *text == '\n') {	// its lines end LF CR
+				text++;
+			}
+			if (strncmp(text, "Buffer memory", 13) == 0) {
+				char const * up = strstr(text, "up to ");
+				if (up != nullptr) {
+					kb = atoi(up + 6);
+				}
+			}
+		}
+		fclose(f);
+	}
+	remove(App_Path("gpustatus").c_str());
+	if (kb > 0) {
+		return kb / 1024;
+	}
 	std::string const size = Os_Variable("V3DRender$Size");
 	return size.empty() ? 256 : atoi(size.c_str());
 }
@@ -1495,23 +1633,27 @@ bool Oscli_Ok(std::string const & command)
 }
 
 // True if the game can start; else it has told the user why not.
-bool Prepare_GPU_For_Full_Game(void)
+bool Prepare_GPU_For_Game(void)
 {
-	bool const full_game_on_v3d = File_Size("base/pak000.pk4") > 0 && V3DRender_Loaded();
+	bool const on_v3d = V3DRender_Loaded();
+	bool const full_game = File_Size("base/pak000.pk4") > 0;
 	bool const full_textures = Os_Variable("dhewm3$Textures") == "full";
-	Update_Autoexec(full_game_on_v3d && !full_textures);
-	if (!full_game_on_v3d) {
+	Update_Autoexec(on_v3d && !full_textures);
+	if (!on_v3d) {
 		return true;
 	}
-	int const need_mb = full_textures ? FullTexturesFreeMB : FullGameFreeMB;
+	int const need_mb = full_game ? (full_textures ? FullTexturesFreeMB : FullGameFreeMB)
+		: (full_textures ? DemoFullTexturesFreeMB : DemoFreeMB);
 	int const free_mb = Free_Memory_MB();
 	int const area_mb = GPU_Area_MB();
-	fprintf(stderr, "launcher: full game on V3DRender: area %d MB, %d MB free\n", area_mb, free_mb);
+	fprintf(stderr, "launcher: %s on V3DRender: area up to %d MB, %d MB free\n",
+		full_game ? "full game" : "demo", area_mb, free_mb);
 	if (free_mb >= 0 && free_mb < need_mb) {
-		Show_Message("Doom 3's full game needs about " + std::to_string(need_mb) + " MB of free "
-			"memory on a Raspberry Pi (most of it for the GPU), and " + std::to_string(free_mb) + " MB is "
-			"free. Quit some programs and try again. A Raspberry Pi 4 with 1 GB of memory can't run the "
-			"full game; the free demo needs much less.",
+		Show_Message(std::string(full_game ? "Doom 3's full game" : "The Doom 3 demo") + " needs about "
+			+ std::to_string(need_mb) + " MB of free memory on a Raspberry Pi (most of it for the GPU), and "
+			+ std::to_string(free_mb) + " MB is free. Quit some programs and try again."
+			+ (full_game ? " A Raspberry Pi 4 with 1 GB of memory can't run the full game; the free demo "
+				"needs much less." : ""),
 			true, {{"Cancel", ACT_CLOSE}, {"Help", ACT_HELP}});
 		return false;
 	}
@@ -1520,7 +1662,7 @@ bool Prepare_GPU_For_Full_Game(void)
 	}
 	int const open = GPU_Files_Open();
 	if (open != 0) {
-		Show_Message("Doom 3's full game needs more of the GPU's memory than it has now, and dhewm3 can "
+		Show_Message("Doom 3 needs more of the GPU's memory than it has now, and dhewm3 can "
 			"only set that up while no other program is using the GPU. Quit any other 3D programs "
 			"and click the dhewm3 icon again.",
 			true, {{"OK", ACT_CLOSE}});
@@ -1531,11 +1673,47 @@ bool Prepare_GPU_For_Full_Game(void)
 	Oscli("Set V3DRender$Size " + std::to_string(FullGameAreaMB));
 	ok = Oscli_Ok("RMLoad <RISC3D$Dir>.RISC3D") && ok;
 	if (!ok || !V3DRender_Loaded()) {
-		Tell("dhewm3 couldn't give the GPU the memory the full game needs. Restart the computer "
+		Tell("dhewm3 couldn't give the GPU the memory Doom 3 needs. Restart the computer "
 			"and try again.", true);
 		return false;
 	}
 	return true;
+}
+
+// The full game's base folder lacks some of pak000 to pak008: "pak005, pak007" ("" if none).
+// Copies from a CD or DVD have pak000 to pak004 only: pak005 to pak008 come with id's 1.3.1
+// patch (Steam's and GOG's copies have them). Without them the game stops as it starts a level:
+// "Missing 'WEAPON_NETFIRING' field in script object 'weapon_fists'" (dhewm3 issue 133).
+std::string Missing_Paks(void)
+{
+	std::string missing;
+	for (int i = 0; i <= 8; i++) {
+		std::string const name = "pak00" + std::to_string(i);
+		if (File_Size(("base/" + name + ".pk4").c_str()) <= 0) {
+			missing += (missing.empty() ? "" : ", ") + name;
+		}
+	}
+	return missing;
+}
+
+// Every start of the game comes here (the icon, the end of the demo's install, -play): the
+// checks first, then the game. 0.2.4's first build started the game straight after installing
+// the demo, without Prepare_GPU_For_Game, and so with V3DRender 0.37's 256 MB area and
+// full-size textures: the GPU ran out of memory while the first level loaded.
+void Play(void)
+{
+	std::string const missing = File_Size("base/pak000.pk4") > 0 ? Missing_Paks() : "";
+	if (!missing.empty()) {
+		fprintf(stderr, "launcher: the full game lacks %s\n", missing.c_str());
+		Show_Message("Doom 3's base folder in !dhewm3 has no " + missing + ". The game needs pak000 to "
+			"pak008. A copy from a CD or DVD has only pak000 to pak004: pak005 to pak008 come with "
+			"id Software's 1.3.1 patch for Doom 3. Copies from Steam and GOG have them all. See Help.",
+			true, {{"Cancel", ACT_CLOSE}, {"Help", ACT_HELP}});
+		return;
+	}
+	if (Prepare_GPU_For_Game()) {
+		Start_Game();
+	}
 }
 
 void Icon_Clicked(void)
@@ -1548,9 +1726,7 @@ void Icon_Clicked(void)
 		return;	// its window is open
 	}
 	if (Has_Game_Data()) {
-		if (Prepare_GPU_For_Full_Game()) {
-			Start_Game();
-		}
+		Play();
 		return;
 	}
 	Show_Message("dhewm3 needs Doom 3's game data. Download the free Doom 3 demo?\n"
@@ -1592,7 +1768,7 @@ void Message_Button(int button)
 			Accept_Licence();
 			break;
 		case ACT_PLAY:
-			Start_Game();
+			Play();
 			break;
 	}
 }
@@ -1693,7 +1869,15 @@ void Poll_Loop(void)
 				}
 				if (block[0] == MenuShadows) {
 					Set_Shadows(!Shadows_On());
-					Save_Shadows_Choice();
+					Save_Choices();
+				}
+				if (block[0] == MenuFullScreen) {
+					Set_Full_Screen(!Full_Screen_On());
+					Save_Choices();
+				}
+				if (block[0] == MenuWindowSize && block[1] >= 0 && block[1] < WindowSizeCount) {
+					Set_Window_Size(WindowSizes[block[1]]);
+					Save_Choices();
 				}
 				{
 					int pointer[5];
@@ -1726,7 +1910,7 @@ void Poll_Loop(void)
 				}
 				if (block[4] == 0x400C3 && GameTask != 0 && block[1] == GameTask) {	// Message_TaskCloseDown
 					GameTask = 0;
-					Save_Shadows_Choice();	// as the game's menu or console left it
+					Save_Choices();	// as the game's menu or console left it
 					if (IconHandle < 0) {
 						Put_Icon_On_Bar();
 					}
@@ -1792,14 +1976,15 @@ int main(int argc, char ** argv)
 		return 1;
 	}
 	TaskHandle = regs.r[1];
-	Load_Shadows_Choice();
+	Load_Choices();
 	Create_Info_Window();
 	Build_Menu();
 	Put_Icon_On_Bar();
+	_kernel_setenv("dhewm3$Version", LAUNCHER_VERSION);	// the game logs it at each start
 	fprintf(stderr, "launcher: %s on the icon bar; game data %s\n", LAUNCHER_VERSION,
 		Has_Game_Data() ? "installed" : "not installed");
 	if (play && Has_Game_Data()) {
-		Start_Game();
+		Play();
 	}
 	Poll_Loop();
 	regs.r[0] = TaskHandle;

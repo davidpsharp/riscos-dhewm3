@@ -439,6 +439,9 @@ private:
 	int						HashFileName( const char *fname ) const;
 	int						ListOSFiles( const char *directory, const char *extension, idStrList &list );
 	FILE *					OpenOSFile( const char *name, const char *mode, idStr *caseSensitiveName = NULL );
+#ifdef __riscos__
+	FILE *					OpenOSFileTimed( const char *name, const char *mode, idStr *caseSensitiveName = NULL );
+#endif
 	FILE *					OpenOSFileCorrectName( idStr &path, const char *mode );
 	int						DirectFileLength( FILE *o );
 	void					CopyFile( idFile *src, const char *toOSPath );
@@ -478,7 +481,7 @@ idCVar	idFileSystemLocal::fs_cdpath( "fs_cdpath", "", CVAR_SYSTEM | CVAR_INIT, "
 idCVar	idFileSystemLocal::fs_devpath( "fs_devpath", "", CVAR_SYSTEM | CVAR_INIT, "" );
 idCVar	idFileSystemLocal::fs_game( "fs_game", "", CVAR_SYSTEM | CVAR_INIT | CVAR_SERVERINFO, "mod path" );
 idCVar  idFileSystemLocal::fs_game_base( "fs_game_base", "", CVAR_SYSTEM | CVAR_INIT | CVAR_SERVERINFO, "alternate mod path, searched after the main fs_game path, before the basedir" );
-#if defined(__AROS__) || defined(WIN32)
+#if defined(__AROS__) || defined(WIN32) || defined(__riscos__)	// RISC OS: filenames ignore case
 idCVar	idFileSystemLocal::fs_caseSensitiveOS( "fs_caseSensitiveOS", "0", CVAR_SYSTEM | CVAR_BOOL, "" );
 #else
 idCVar	idFileSystemLocal::fs_caseSensitiveOS( "fs_caseSensitiveOS", "1", CVAR_SYSTEM | CVAR_BOOL, "" );
@@ -582,7 +585,54 @@ idFileSystemLocal::OpenOSFile
 optional caseSensitiveName is set to case sensitive file name as found on disc (fs_caseSensitiveOS only)
 ================
 */
+#ifdef __riscos__
+/* RISC OS port: the game looks for most files in the home and base folders before the pk4s, and
+   on RISC OS each miss (a stat and an fopen) costs ~1.8 ms: 16,500 of them (29 s) while Mars
+   City 1 loads, nearly all in folders that don't exist (home/base/textures/...). So whether
+   each folder exists is remembered (idDict keys ignore case, as RISC OS does), and a read in a
+   missing folder fails at once. Forgotten whenever the game makes a folder (CreateOSPath) or
+   opens a file to write. */
+static idDict riscos_folders;
+
+static bool riscos_folder_exists( const char *fileName ) {
+	idStr folder = fileName;
+	folder.StripFilename();
+	const idKeyValue *known = riscos_folders.FindKey( folder );
+	if ( known ) {
+		return known->GetValue()[0] == '1';
+	}
+	struct stat buf;
+	bool const exists = stat( folder, &buf ) == 0 && S_ISDIR( buf.st_mode );
+	riscos_folders.Set( folder, exists ? "1" : "0" );
+	return exists;
+}
+
+void riscos_forget_folders( void ) {
+	riscos_folders.Clear();
+}
+
+long long riscos_osfile_us;
+int riscos_osfile_calls, riscos_osfile_found;
 FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idStr *caseSensitiveName ) {
+	long long riscos_now_us( void );
+	long long const start = riscos_now_us();
+	FILE *fp = NULL;
+	if ( mode[0] != 'r' || strchr( mode, '+' ) ) {
+		riscos_forget_folders();
+		fp = OpenOSFileTimed( fileName, mode, caseSensitiveName );
+	} else if ( riscos_folder_exists( fileName ) ) {
+		fp = OpenOSFileTimed( fileName, mode, caseSensitiveName );
+	}
+	riscos_osfile_us += riscos_now_us() - start;
+	riscos_osfile_calls++;
+	riscos_osfile_found += fp != NULL;
+	return fp;
+}
+
+FILE *idFileSystemLocal::OpenOSFileTimed( const char *fileName, const char *mode, idStr *caseSensitiveName ) {
+#else
+FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idStr *caseSensitiveName ) {
+#endif
 	int i;
 	FILE *fp;
 	idStr fpath, entry;
@@ -671,6 +721,9 @@ Creates any directories needed to store the given filename
 */
 void idFileSystemLocal::CreateOSPath( const char *OSPath ) {
 	char	*ofs;
+#ifdef __riscos__
+	riscos_forget_folders();
+#endif
 
 	// make absolutely sure that it can't back up the path
 	// FIXME: what about c: ?
@@ -2924,7 +2977,17 @@ pureStatus_t idFileSystemLocal::GetPackStatus( pack_t *pak ) {
 idFileSystemLocal::ReadFileFromZip
 ===========
 */
+#ifdef __riscos__
+extern long long riscos_zip_us[3];
+extern int riscos_zip_opens;
+long long riscos_now_us( void );
+#endif
+
 idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pakFile, const char *relativePath ) {
+#ifdef __riscos__
+	long long const start = riscos_now_us();
+	riscos_zip_opens++;
+#endif
 	// relativePath == pakFile->name according to FilenameCompare()
 	// pakFile->Pos is position of that file within the zip
 
@@ -2952,6 +3015,9 @@ idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pa
 	file->fullPath = pak->pakFilename + "/" + relativePath;
 	file->zipFilePos = pakFile->pos;
 	file->fileSize = file_info.uncompressed_size;
+#ifdef __riscos__
+	riscos_zip_us[0] += riscos_now_us() - start;
+#endif
 
 	return file;
 }

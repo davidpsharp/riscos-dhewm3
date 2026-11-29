@@ -1,0 +1,15 @@
+RISC OS port, 2026: the icon bar menu is as wide as its longest item, so that an option such
+as "Full screen" is not cut off (it was a fixed 160 OS units, or the title's width).
+
+--- a/src/video/riscos/SDL_riscosevents.c	2026-11-27 22:09:57
++++ b/src/video/riscos/SDL_riscosevents.c	2026-11-27 22:09:57
+@@ -995,6 +995,9 @@
+             riscos_iconbar_menu[7 + 6 * (n - 1)] |= 2;  /* a dotted line above the options */
+         if (what == RISCOS_MENU_QUIT && n > 0 && riscos_menu_items[n - 1] >= RISCOS_MENU_OPTION)
+             riscos_iconbar_menu[7 + 6 * (n - 1)] |= 2;  /* and below them */
++        /* wide enough for the longest item (16 OS units a character, and a margin) */
++        riscos_iconbar_menu[4] = SDL_max(riscos_iconbar_menu[4],
++                                         16 * (int)SDL_strlen((char *)&item[3]) + 32);
+         riscos_menu_items[n++] = what;
+     }
+     riscos_menu_count = n;

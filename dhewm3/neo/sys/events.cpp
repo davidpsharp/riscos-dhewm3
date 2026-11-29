@@ -1825,12 +1825,22 @@ static bool RISCOS_ReadVar( const char *name, char *buf, int len ) {
 static void RISCOS_SetVar( const char *name, const char *value ) {
 	_swix( OS_SetVarVal, _INR(0,4), name, value, (int)strlen( value ), 0, 0 );
 }
-/* RISC OS port: r_shadows follows the system variable dhewm3$Shadows ("on" or "off"),
-   which the icon bar menu's Shadows item (SDL_RISCOS_MENU_OPTIONS) and the launcher
-   change; and a change made in the console goes back into the variable, so that the
-   menu's tick is right. Checked four times a second. */
-static void RISCOS_SyncShadows( void ) {
-	static int lastCheck, seenVar = -1, seenCvar = -1;
+/* RISC OS port: a cvar that follows a system variable ("on" or "off"), which an icon bar
+   menu item (SDL_RISCOS_MENU_OPTIONS) and the launcher change; and a change made in the game
+   (its console, its settings, Alt+Return) goes back into the variable, so that the menu's
+   tick is right. r_shadows follows dhewm3$Shadows, and r_fullscreen dhewm3$FullScreen
+   (switched at once, as Alt+Return does). Checked four times a second. */
+struct RISCOS_SyncedVar {
+	const char *var, *cvar;
+	bool restart;		// a change needs "vid_restart partial"
+	int seenVar, seenCvar;
+};
+static RISCOS_SyncedVar RISCOS_synced[] = {
+	{ "dhewm3$Shadows", "r_shadows", false, -1, -1 },
+	{ "dhewm3$FullScreen", "r_fullscreen", true, -1, -1 },
+};
+static void RISCOS_SyncVars( void ) {
+	static int lastCheck;
 	// Not until the game has started: Sys_GenerateEvents also runs during start-up, and
 	// changing r_shadows that early crashed the game on a Pi 4 (where the default is off).
 	if ( !common->IsInitialized() )
@@ -1839,18 +1849,24 @@ static void RISCOS_SyncShadows( void ) {
 	if ( now - lastCheck < 250 )
 		return;
 	lastCheck = now;
-	char value[8];
-	if ( !RISCOS_ReadVar( "dhewm3$Shadows", value, sizeof( value ) ) )
-		return;				// not set: r_shadows is the game's own
-	int var = idStr::Icmp( value, "on" ) == 0;
-	int cvar = cvarSystem->GetCVarBool( "r_shadows" );
-	if ( var != seenVar ) {
-		if ( cvar != var )
-			cvarSystem->SetCVarBool( "r_shadows", var != 0 );
-		seenVar = seenCvar = var;
-	} else if ( cvar != seenCvar ) {
-		RISCOS_SetVar( "dhewm3$Shadows", cvar ? "on" : "off" );
-		seenVar = seenCvar = cvar;
+	for ( size_t i = 0; i < sizeof( RISCOS_synced ) / sizeof( RISCOS_synced[0] ); i++ ) {
+		RISCOS_SyncedVar &s = RISCOS_synced[i];
+		char value[8];
+		if ( !RISCOS_ReadVar( s.var, value, sizeof( value ) ) )
+			continue;		// not set: the cvar is the game's own
+		int var = idStr::Icmp( value, "on" ) == 0;
+		int cvar = cvarSystem->GetCVarBool( s.cvar );
+		if ( var != s.seenVar ) {
+			if ( cvar != var ) {
+				cvarSystem->SetCVarBool( s.cvar, var != 0 );
+				if ( s.restart && s.seenVar != -1 )
+					PushConsoleEvent( "vid_restart partial" );
+			}
+			s.seenVar = s.seenCvar = var;
+		} else if ( cvar != s.seenCvar ) {
+			RISCOS_SetVar( s.var, cvar ? "on" : "off" );
+			s.seenVar = s.seenCvar = cvar;
+		}
 	}
 }
 #endif
@@ -1860,7 +1876,7 @@ void Sys_GenerateEvents() {
 
 	handleMouseGrab();
 #ifdef __riscos__
-	RISCOS_SyncShadows();
+	RISCOS_SyncVars();
 #endif
 
 	char *s = Sys_ConsoleInput();

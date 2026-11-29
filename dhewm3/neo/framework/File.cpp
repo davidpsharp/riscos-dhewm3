@@ -1247,9 +1247,50 @@ idFile_InZip::idFile_InZip( void ) {
 idFile_InZip::~idFile_InZip
 =================
 */
+#ifdef __riscos__
+#include <sys/time.h>
+// RISC OS port: time spent opening, reading and closing files in pk4s, printed with each map
+// load's "msec to load" (Session.cpp) to find where loading time goes.
+long long riscos_zip_us[3];	// open, read, close
+extern "C" long long riscos_read_us, riscos_read_bytes;	// minizip/ioapi.c
+extern "C" int riscos_read_calls, riscos_opens_pooled, riscos_opens_new;
+int riscos_zip_opens;
+long long riscos_now_us( void ) {
+	struct timeval tv;
+	gettimeofday( &tv, NULL );
+	return (long long)tv.tv_sec * 1000000 + tv.tv_usec;
+}
+void riscos_zip_stats( const char *what ) {
+	if ( what ) {
+		common->Printf( "pk4 files during %s: %d opened, %lld ms opening, %lld ms reading, %lld ms closing\n",
+			what, riscos_zip_opens, riscos_zip_us[0] / 1000, riscos_zip_us[1] / 1000, riscos_zip_us[2] / 1000 );
+		common->Printf( "pk4 reads from the disc: %d reads, %lld KB, %lld ms\n",
+			riscos_read_calls, riscos_read_bytes / 1024, riscos_read_us / 1000 );
+		common->Printf( "pk4 handles: %d reused, %d opened\n", riscos_opens_pooled, riscos_opens_new );
+		extern long long riscos_osfile_us;
+		extern int riscos_osfile_calls, riscos_osfile_found;
+		common->Printf( "files looked for outside the pk4s: %d (%d found), %lld ms\n",
+			riscos_osfile_calls, riscos_osfile_found, riscos_osfile_us / 1000 );
+		riscos_osfile_us = 0;
+		riscos_osfile_calls = riscos_osfile_found = 0;
+	}
+	riscos_opens_pooled = riscos_opens_new = 0;
+	riscos_read_calls = 0;
+	riscos_read_bytes = riscos_read_us = 0;
+	riscos_zip_opens = 0;
+	riscos_zip_us[0] = riscos_zip_us[1] = riscos_zip_us[2] = 0;
+}
+#endif
+
 idFile_InZip::~idFile_InZip( void ) {
+#ifdef __riscos__
+	long long const start = riscos_now_us();
+#endif
 	unzCloseCurrentFile( z );
 	unzClose( z );
+#ifdef __riscos__
+	riscos_zip_us[2] += riscos_now_us() - start;
+#endif
 }
 
 /*
@@ -1260,7 +1301,13 @@ Properly handles partial reads
 =================
 */
 int idFile_InZip::Read( void *buffer, int len ) {
+#ifdef __riscos__
+	long long const start = riscos_now_us();
 	int l = unzReadCurrentFile( z, buffer, len );
+	riscos_zip_us[1] += riscos_now_us() - start;
+#else
+	int l = unzReadCurrentFile( z, buffer, len );
+#endif
 	fileSystem->AddToReadCount( l );
 	return l;
 }

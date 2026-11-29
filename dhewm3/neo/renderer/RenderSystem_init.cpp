@@ -36,6 +36,18 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 #include "renderer/GuiModel.h"
 #include "sound/sound.h"
+
+#ifdef __riscos__
+#include <kernel.h>
+#include <swis.h>
+// RISC OS port: whether a module is loaded (which RISC3D GPU driver is drawing)
+static bool riscos_module_loaded( const char *name ) {
+	_kernel_swi_regs r;
+	r.r[0] = 18;	// OS_Module 18: look up a module by name
+	r.r[1] = (int)name;
+	return _kernel_swi( OS_Module, &r, &r ) == NULL;
+}
+#endif
 #include "ui/UserInterface.h"
 
 #include "renderer/tr_local.h"
@@ -851,6 +863,46 @@ void R_InitOpenGL( void ) {
 	common->Printf("OpenGL vendor: %s\n", glConfig.vendor_string );
 	common->Printf("OpenGL renderer: %s\n", glConfig.renderer_string );
 	common->Printf("OpenGL version: %s\n", glConfig.version_string );
+#ifdef __riscos__
+	{
+		// RISC OS port: say plainly which GPU is drawing, and through which RISC3D driver
+		const char *renderer = glConfig.renderer_string ? glConfig.renderer_string : "?";
+		const char *driver = riscos_module_loaded( "V3DRender" ) ? "the Raspberry Pi 4's GPU, through RISC3D's V3DRender"
+			: riscos_module_loaded( "Linux3D" ) ? "the host's GPU, through RISC3D's Linux3D"
+			: "RISC3D (no V3DRender or Linux3D: RoMac or another host driver)";
+		// "Mesa OffScreen" is riscos-mesa's software path (RISC3D loaded but not drawing)
+		bool const software = idStr::FindText( renderer, "llvmpipe", false ) >= 0
+			|| idStr::FindText( renderer, "softpipe", false ) >= 0
+			|| idStr::FindText( renderer, "software", false ) >= 0
+			|| idStr::FindText( renderer, "OffScreen", false ) >= 0;
+		if ( software )
+			common->Printf( "GPU in use: none -- WARNING: %s is Mesa's software renderer (RISC3D isn't drawing)\n", renderer );
+		else
+			common->Printf( "GPU in use: %s on %s\n", renderer, driver );
+		// No silent fallback to software (David's standard for RISC3D ports): Doom 3 runs at
+		// well under a frame a second that way, so say so once a run and offer to quit (there's
+		// no software option for players; LIBGL_ALWAYS_SOFTWARE, for testing, shows it too).
+		static bool warned = false;
+		if ( software && !warned ) {
+			warned = true;
+			static struct { int errnum; char errmess[252]; } err = { 0,
+				"No 3D acceleration was found: RISC3D is not installed or not drawing with the GPU. "
+				"Doom 3 can draw in software, but far too slowly to play (under a frame a second). "
+				"Install RISC3D from PackMan and restart the computer before playing." };
+			_kernel_swi_regs r;
+			r.r[0] = (int)&err;
+			r.r[1] = ( 1 << 8 ) | ( 2 << 9 );	// new-style box, warning category
+			r.r[2] = (int)"dhewm3";
+			r.r[3] = (int)"!dhewm3";
+			r.r[4] = 1;	// sprite from the Wimp sprite pool
+			r.r[5] = (int)"Continue,Quit";	// Continue: R1 = 3, Quit: R1 = 4
+			if ( _kernel_swi( Wimp_ReportError, &r, &r ) == NULL && r.r[1] == 4 ) {
+				common->Printf( "Quit at the no-GPU warning\n" );
+				Sys_Quit();
+			}
+		}
+	}
+#endif
 
 	// recheck all the extensions (FIXME: this might be dangerous)
 	R_CheckPortableExtensions();

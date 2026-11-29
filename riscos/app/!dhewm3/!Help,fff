@@ -1,4 +1,4 @@
-dhewm3 for RISC OS, version 0.2.3
+dhewm3 for RISC OS, version 0.2.4
 =================================
 
 dhewm3 is the Doom 3 engine (id Software's GPL source, kept up by the dhewm3
@@ -8,6 +8,7 @@ game if you have its data (see "The full game" below).
 
 Home page: https://davidsharp.com/riscos/doom3/
 Contact (questions, bug reports): https://davidsharp.com/contact/
+What changed in each version: the Changes file in !dhewm3.
 
 It runs on:
 - a Raspberry Pi 4 running RISC OS 5.30, drawing on its GPU through RISC3D
@@ -17,17 +18,28 @@ It runs on:
 
 You need !RISC3D (0.22 or later on a Pi 4) in !Boot.Resources, and
 SharedUnixLibrary (1.16 or later) and ARMEABISupport (1.03 or later). PackMan
-installs all three for you.
+installs all three for you. If RISC3D is there but isn't drawing with the
+GPU, the game says so when it starts: it could run in software, but at under
+a frame a second, so choose Quit, then install or update RISC3D and restart.
 
 
 Playing
 -------
 
 Double-click !dhewm3: its icon appears on the icon bar. Click the icon to
-play. The game runs in an 800 x 600 desktop window. Alt+Return switches to
-full screen and back; full screen keeps the desktop's own screen mode, so on a
-Pi 4 it is slower (about 6 frames a second at 1280 x 1024). Use a 16 million
-colour desktop.
+play. The game runs in an 800 x 600 desktop window. Use a 16 million colour
+desktop.
+
+The icon bar menu sets how the game starts:
+- Full screen: the game fills the screen. It keeps the desktop's own screen
+  mode, so on a Pi 4 it is slower (about 6 frames a second at 1280 x 1024).
+- Window size: the size of the game's window, from 640 x 480 to
+  1920 x 1080 (sizes bigger than the desktop are greyed out). Bigger windows
+  are slower on a Pi 4.
+!dhewm3 remembers them. While the game runs, its icon bar menu has Full
+screen too: choosing it (or pressing Alt+Return) switches at once, and
+!dhewm3 remembers that as well. The game's own settings can change the window
+size, but only until it quits: the next start uses the menu's choice.
 
 The first time, there is no game data, so clicking the icon offers to
 download the free Doom 3 demo:
@@ -82,18 +94,27 @@ its base folder into !dhewm3, so that you have !dhewm3.base. On Steam the
 folder is steamapps/common/Doom 3/base.
 
 Copy only pak000 to pak008 (the .pk4 files) from base: they are about 1.6 GB.
+The game needs all nine. A copy from a CD or DVD has only pak000 to pak004;
+pak005 to pak008 come with id Software's 1.3.1 patch for Doom 3, so install
+the game and the patch on a PC first (or take the four files out of id's
+Linux patch, doom3-linux-1.3.1.1304.x86.run, as dhewm3's FAQ describes:
+github.com/dhewm/dhewm3/wiki/FAQ). Steam's and GOG's copies have all nine.
+Without them the game stops as a level starts with "Missing
+'WEAPON_NETFIRING' field in script object 'weapon_fists'", so !dhewm3 checks
+for them first.
 Leave out the other folders (d3xp, Docs and so on). Keep them as pk4 files
 (type FFF is fine). With the base folder there, a click on the icon plays the
 full game; without it, the free demo.
 
-On a Raspberry Pi 4 the full game needs more of the GPU's memory than RISC3D
-gives programs by default (256 MB), and about 700 MB of free memory, so:
-- Before the full game starts, !dhewm3 gives the GPU a 1 GB area for its
-  buffers. It does this itself: it restarts RISC3D's GPU driver (V3DRender)
-  with the bigger area, which lasts until you restart the computer. It can only
-  do that while no other program is using the GPU; if one is, it asks you to
-  quit it first.
-- It plays the full game with smaller textures (at most 256 x 256), as
+On a Raspberry Pi 4 the game (the demo too) needs more of the GPU's memory
+than older versions of RISC3D give programs (256 MB), so:
+- Before the game starts, !dhewm3 makes sure the GPU can have a 1 GB area for
+  its buffers. With an older RISC3D GPU driver (V3DRender before 0.39) it
+  restarts the driver with the bigger area, which lasts until you restart the
+  computer. It can only do that while no other program is using the GPU; if
+  one is, it asks you to quit it first. The full game needs about 700 MB of
+  free memory, the demo about 550 MB.
+- It plays the game with smaller textures (at most 256 x 256), as
   Doom 3's own lower quality settings do. With full-size textures the game
   needs nearly all of the 1 GB, and can then stop with an error. The settings
   are in a marked part of !dhewm3.home.dhewm3.base.autoexec/cfg, which

@@ -3362,6 +3362,12 @@ void idCommonLocal::InitGame( void ) {
 		Com_ExecMachineSpec_f( args );
 		cvarSystem->SetCVarInteger( "s_numberOfSpeakers", 6 );
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "s_restart\n" );
+#ifdef __riscos__
+		// RISC OS port: on the first start (no dhewm.cfg) the machine spec's settings come after
+		// autoexec.cfg and put back full-size textures, so the launcher's Pi settings in it
+		// (image_downSize...) are run again, before the first level loads.
+		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "exec autoexec.cfg\n" );
+#endif
 		cmdSystem->ExecuteCommandBuffer();
 	}
 }

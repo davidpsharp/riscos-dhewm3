@@ -1544,6 +1544,10 @@ create a game at all.
 Exits with mapSpawned = true
 ===============
 */
+#ifdef __riscos__
+void riscos_zip_stats( const char *what );	// File.cpp
+#endif
+
 void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	int		i;
 	bool	reloadingSameMap;
@@ -1640,6 +1644,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	}
 
 	int start = Sys_Milliseconds();
+#ifdef __riscos__
+	riscos_zip_stats( "start-up and menus" );	// since the last map load
+#endif
 
 	common->Printf( "----- Map Initialization -----\n" );
 	common->Printf( "Map: %s\n", mapString.c_str() );
@@ -1703,6 +1710,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	int	msec = Sys_Milliseconds() - start;
 	common->Printf( "%6d msec to load %s\n", msec, mapString.c_str() );
+#ifdef __riscos__
+	riscos_zip_stats( "the map load" );
+#endif
 
 	// let the renderSystem generate interactions now that everything is spawned
 	rw->GenerateAllInteractions();

@@ -478,7 +478,22 @@ try_again:
 		}
 
 	#else // SDL2
+	  #ifdef __riscos__
+		// RISC OS port: the title shows the port's own version (the launcher sets dhewm3$Version
+		// from VERSION), not upstream's ENGINE_VERSION, which means nothing to RISC OS users.
+		const char *riscos_version = getenv( "dhewm3$Version" );
+		idStr riscos_title = riscos_version && *riscos_version ? va( "!dhewm3 %s", riscos_version ) : "!dhewm3";
+		// and the icon bar menu's Info window, as the launcher's (SDL reads these hints only
+		// when set here, not from system variables)
+		SDL_SetHint( "SDL_RISCOS_APP_PURPOSE", "Doom 3 engine" );
+		SDL_SetHint( "SDL_RISCOS_APP_AUTHOR", "id Software; dhewm3 team" );
+		SDL_SetHint( "SDL_RISCOS_APP_PORTED_BY", "David Sharp" );
+		if ( riscos_version && *riscos_version )
+			SDL_SetHint( "SDL_RISCOS_APP_VERSION", riscos_version );
+		window = SDL_CreateWindow(riscos_title.c_str(),
+	  #else
 		window = SDL_CreateWindow(ENGINE_VERSION,
+	  #endif
 									SDL_WINDOWPOS_UNDEFINED_DISPLAY(selectedDisplay),
 									SDL_WINDOWPOS_UNDEFINED_DISPLAY(selectedDisplay),
 									parms.width, parms.height, flags);
