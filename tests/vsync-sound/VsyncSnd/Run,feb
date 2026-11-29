@@ -1,0 +1,16 @@
+| vsyncsnd: does SDL's vsync wait in a desktop window starve a program's sound thread?
+| Double-click (or *Obey this file, with options: see ReadMe). The results go in Results.
+| Needs !SharedLibs and !MesaLibs 20.3.5-26 or later (PackMan), and RISC3D for the GPU.
+Set VsyncSnd$Dir <Obey$Dir>
+If "<SharedLibs$Dir>" = "" Then IfThere Boot:Resources.!SharedLibs.!Boot Then Run Boot:Resources.!SharedLibs.!Boot
+If "<MesaLibs$Dir>" = "" Then IfThere Boot:Resources.!MesaLibs.!Boot Then Run Boot:Resources.!MesaLibs.!Boot
+If "<MesaLibs$Dir>" = "" Then Error vsyncsnd needs !MesaLibs in !Boot.Resources
+RMEnsure SharedUnixLibrary 1.16 RMLoad System:Modules.SharedULib
+RMEnsure SharedUnixLibrary 1.16 Error vsyncsnd needs SharedUnixLibrary 1.16 or later
+RMEnsure ARMEABISupport 1.03 RMLoad System:Modules.ARMEABISupport
+RMEnsure ARMEABISupport 1.03 Error vsyncsnd needs ARMEABISupport 1.03 or later
+| SDL's audio runs in a thread: UnixLib's threads need PThreadTicker's ticks in the desktop
+RMEnsure PThreadTicker 0.04 RMLoad <VsyncSnd$Dir>.PThrTicker
+Set vsyncsnd$LD$Env "LD_LIBRARY_PATH=/MesaLibs:"
+WimpSlot -min 6000K -max 6000K
+Run <VsyncSnd$Dir>.vsyncsnd %*0 >/<VsyncSnd$Dir>/Results 2>&1
