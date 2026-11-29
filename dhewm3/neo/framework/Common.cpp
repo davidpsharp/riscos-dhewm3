@@ -1483,6 +1483,29 @@ Com_ExecMachineSpecs_f
 void OSX_GetVideoCard( int& outVendorId, int& outDeviceId );
 bool OSX_GetCPUIdentification( int& cpuId, bool& oldArchitecture );
 #endif
+#ifdef __riscos__
+#include <swis.h>
+/* RISC OS port: on a Pi 4 the launcher sets dhewm3$PiTextures while it keeps the textures
+   small (its block in autoexec.cfg), because full-size ones overflow the GPU's 1 GB. Doom 3's
+   quality presets would undo that the moment one is chosen in the game's settings, and Ultra
+   also turns texture compression off (well over 1 GB: "Failed to allocate device memory for
+   BO", then a crash), so after a preset the limits go back and compression stays on. */
+static void RISCOS_KeepPiTextures( void ) {
+	char buf[8];
+	int n = 0;
+	if ( _swix( OS_ReadVarVal, _INR(0,4)|_OUT(2), "dhewm3$PiTextures", buf, sizeof( buf ) - 1, 0, 3, &n ) || n == 0 )
+		return;
+	cvarSystem->SetCVarInteger( "image_downSize", 1, CVAR_ARCHIVE );
+	cvarSystem->SetCVarInteger( "image_downSizeLimit", 256, CVAR_ARCHIVE );
+	cvarSystem->SetCVarInteger( "image_downSizeBump", 1, CVAR_ARCHIVE );
+	cvarSystem->SetCVarInteger( "image_downSizeBumpLimit", 256, CVAR_ARCHIVE );
+	cvarSystem->SetCVarInteger( "image_downSizeSpecular", 1, CVAR_ARCHIVE );
+	cvarSystem->SetCVarInteger( "image_downSizeSpecularLimit", 128, CVAR_ARCHIVE );
+	cvarSystem->SetCVarInteger( "image_useCompression", 1, CVAR_ARCHIVE );
+	cvarSystem->SetCVarInteger( "image_usePrecompressedTextures", 1, CVAR_ARCHIVE );
+	common->Printf( "RISC OS port: the Pi's texture limits kept after the quality preset\n" );
+}
+#endif
 void Com_ExecMachineSpec_f( const idCmdArgs &args ) {
 	// DG: add an optional "nores" argument for "don't change the resolution" (r_mode)
 	bool nores = args.Argc() > 1 && idStr::Icmp( args.Argv(1), "nores" ) == 0;
@@ -1594,6 +1617,9 @@ void Com_ExecMachineSpec_f( const idCmdArgs &args ) {
 	} else {
 		cvarSystem->SetCVarBool( "r_shadows", true, CVAR_ARCHIVE );
 	}
+#endif
+#ifdef __riscos__
+	RISCOS_KeepPiTextures();
 #endif
 }
 

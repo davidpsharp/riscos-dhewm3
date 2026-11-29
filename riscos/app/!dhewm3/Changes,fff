@@ -11,6 +11,10 @@ Newest first. !Help has the details of how to play.
   from about 11 to 19 frames a second. Levels take about 5 seconds longer to
   load.
 - The mouse pointer stays hidden over the game after F12's command line.
+- Fixed: choosing Ultra in the game's video settings made the GPU run out of
+  memory on a Raspberry Pi 4 ("Failed to allocate device memory" in stderr,
+  then a crash). On a Pi the quality settings no longer undo !dhewm3's
+  texture limits, and texture compression stays on.
 - Built on Andy Youll's latest SDL for RISC OS.
 
 0.2.4 (27 November 2026)

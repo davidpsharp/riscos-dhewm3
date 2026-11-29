@@ -1423,7 +1423,9 @@ char const AutoexecBegin[] = "// !dhewm3 launcher: begin (rewritten at each star
 char const AutoexecEnd[] = "// !dhewm3 launcher: end\n";
 char const PiSettings[] = "set image_downSize 1\nset image_downSizeLimit 256\n"
 	"set image_downSizeBump 1\nset image_downSizeBumpLimit 256\n"
-	"set image_downSizeSpecular 1\nset image_downSizeSpecularLimit 128\n";
+	"set image_downSizeSpecular 1\nset image_downSizeSpecularLimit 128\n"
+	// Ultra, chosen in the game's settings, turns compression off, and dhewm.cfg keeps that
+	"set image_useCompression 1\nset image_usePrecompressedTextures 1\n";
 
 void Update_Autoexec(bool pi_settings)
 {
@@ -1639,6 +1641,8 @@ bool Prepare_GPU_For_Game(void)
 	bool const full_game = File_Size("base/pak000.pk4") > 0;
 	bool const full_textures = Os_Variable("dhewm3$Textures") == "full";
 	Update_Autoexec(on_v3d && !full_textures);
+	// the game keeps these limits when a quality preset is chosen in its settings (Common.cpp)
+	_kernel_setenv("dhewm3$PiTextures", on_v3d && !full_textures ? "on" : "");
 	if (!on_v3d) {
 		return true;
 	}
