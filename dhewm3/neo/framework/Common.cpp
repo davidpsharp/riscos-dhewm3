@@ -2515,15 +2515,97 @@ void idCommonLocal::InitSIMD( void ) {
 idCommonLocal::Frame
 =================
 */
+#ifdef __riscos__
+#include <kernel.h>
+/* RISC OS port, for finding where the time goes (from riscos-flycast's rocheck.cpp): with
+   DHEWM3_PROFILE set to "FROM TO FILE", sample the interrupted PC and LR of every thread about
+   100 times a second from frame FROM to frame TO, through UnixLib's CallBack handler (which its
+   thread scheduler has called about every centisecond), and write them to FILE as LR,PC u32
+   pairs (riscos-flycast's tools/prof.py names them with nm of the unstripped ELF). */
+struct RISCOS_ProfBlock { unsigned oldHandler, oldR12, buffer, ring, count, max; };
+static RISCOS_ProfBlock riscos_prof;
+static unsigned *riscos_profSamples;
+static int riscos_profFrom = -1, riscos_profTo;
+static char riscos_profPath[256];
+static bool riscos_profOn;
+extern "C" void riscos_profStub();
+asm(
+	".text\n.arm\n.align 2\n.global riscos_profStub\n"
+	"riscos_profStub:\n"
+	"	ldr r0, [r12, #8]\n"
+	"	ldr r1, [r0, #60]\n"
+	"	ldr r0, [r0, #56]\n"
+	"	ldr r2, [r12, #16]\n"
+	"	ldr r3, [r12, #20]\n"
+	"	cmp r2, r3\n"
+	"	ldrlo r3, [r12, #12]\n"
+	"	addlo r3, r3, r2, lsl #2\n"
+	"	stmlo r3, {r0, r1}\n"
+	"	addlo r2, r2, #2\n"
+	"	strlo r2, [r12, #16]\n"
+	"	ldr r0, [r12, #0]\n"
+	"	ldr r12, [r12, #4]\n"
+	"	bx r0\n"
+);
+static void RISCOS_Profile( int frame ) {
+	if ( riscos_profFrom == -1 ) {
+		riscos_profFrom = -2;
+		const char *e = getenv( "DHEWM3_PROFILE" );
+		if ( e == NULL || sscanf( e, "%d %d %255s", &riscos_profFrom, &riscos_profTo, riscos_profPath ) != 3 ) {
+			riscos_profFrom = -2;
+		}
+	}
+	if ( riscos_profFrom < 0 ) {
+		return;
+	}
+	_kernel_swi_regs r;
+	if ( !riscos_profOn && frame >= riscos_profFrom && frame < riscos_profTo && riscos_profSamples == NULL ) {
+		const unsigned max = 1 << 20;
+		riscos_profSamples = (unsigned *)malloc( max * sizeof( unsigned ) );
+		if ( riscos_profSamples == NULL ) {
+			riscos_profFrom = -2;
+			return;
+		}
+		r.r[0] = 7; r.r[1] = 0; r.r[2] = 0; r.r[3] = 0;
+		_kernel_swi( OS_ChangeEnvironment, &r, &r );
+		riscos_prof.oldHandler = r.r[1]; riscos_prof.oldR12 = r.r[2]; riscos_prof.buffer = r.r[3];
+		riscos_prof.ring = (unsigned)riscos_profSamples; riscos_prof.count = 0; riscos_prof.max = max - 2;
+		r.r[0] = 7; r.r[1] = (int)&riscos_profStub; r.r[2] = (int)&riscos_prof; r.r[3] = (int)riscos_prof.buffer;
+		_kernel_swi( OS_ChangeEnvironment, &r, &r );
+		riscos_profOn = true;
+		common->Printf( "RISC OS port: profiling from frame %d\n", frame );
+	} else if ( riscos_profOn && frame >= riscos_profTo ) {
+		r.r[0] = 7; r.r[1] = riscos_prof.oldHandler; r.r[2] = riscos_prof.oldR12; r.r[3] = riscos_prof.buffer;
+		_kernel_swi( OS_ChangeEnvironment, &r, &r );
+		riscos_profOn = false;
+		// a RISC OS file name (UnixLib's name translation is no help with "$." paths)
+		r.r[0] = 10; r.r[1] = (int)riscos_profPath; r.r[2] = 0xffd;
+		r.r[4] = (int)riscos_profSamples; r.r[5] = (int)( riscos_profSamples + riscos_prof.count );
+		_kernel_oserror *err = _kernel_swi( OS_File, &r, &r );
+		common->Printf( "RISC OS port: %u profile samples %s %s\n", riscos_prof.count,
+			err ? "not written:" : "written to", err ? err->errmess : riscos_profPath );
+		riscos_profFrom = -2;
+	}
+}
+#endif
+
 void idCommonLocal::Frame( void ) {
 	D3P_ScopedCPUSample(Common_Frame);
 	try {
 		// DG: update tic number here for ticNumAtStart (used below to decide whether to sleep before next frame)
 		Com_UpdateTicNumber();
 		int ticNumAtStart = com_ticNumber;
+#ifdef __riscos__
+		// RISC OS port: where a frame's time goes, beyond com_speeds' gfr, rf and bk
+		static double riscos_t[5];
+		double riscos_t0 = Sys_MillisecondsPrecise();
+#endif
 
 		// pump all the events
 		Sys_GenerateEvents();
+#ifdef __riscos__
+		double riscos_t1 = Sys_MillisecondsPrecise();
+#endif
 
 		// write config file if anything changed
 		WriteConfiguration();
@@ -2556,10 +2638,23 @@ void idCommonLocal::Frame( void ) {
 				session->UpdateScreen( false );
 			}
 		} else {
+#ifdef __riscos__
+			double riscos_t2 = Sys_MillisecondsPrecise();
+			session->Frame();
+			double riscos_t3 = Sys_MillisecondsPrecise();
+			// normal, in-sequence screen update
+			session->UpdateScreen( false );
+			double riscos_t4 = Sys_MillisecondsPrecise();
+			riscos_t[0] = riscos_t1 - riscos_t0;	// events (SDL, Wimp_Poll)
+			riscos_t[1] = riscos_t2 - riscos_t1;	// config, event loop, ImGui, network
+			riscos_t[2] = riscos_t3 - riscos_t2;	// session frame (game tics, sound)
+			riscos_t[3] = riscos_t4 - riscos_t3;	// screen update (draw, rf, bk)
+#else
 			session->Frame();
 
 			// normal, in-sequence screen update
 			session->UpdateScreen( false );
+#endif
 		}
 
 		// report timing information
@@ -2568,12 +2663,20 @@ void idCommonLocal::Frame( void ) {
 			int		nowTime = Sys_Milliseconds();
 			int		com_frameMsec = nowTime - lastTime;
 			lastTime = nowTime;
+#ifdef __riscos__
+			Printf( "frame:%i all:%3i gfr:%3i rf:%3i bk:%3i ev:%3.0f misc:%3.0f sf:%3.0f us:%3.0f wt:%3.0f\n", com_frameNumber, com_frameMsec, time_gameFrame, time_frontend, time_backend,
+				riscos_t[0], riscos_t[1], riscos_t[2], riscos_t[3], riscos_t[4] );
+#else
 			Printf( "frame:%i all:%3i gfr:%3i rf:%3i bk:%3i\n", com_frameNumber, com_frameMsec, time_gameFrame, time_frontend, time_backend );
+#endif
 			time_gameFrame = 0;
 			time_gameDraw = 0;
 		}
 
 		com_frameNumber++;
+#ifdef __riscos__
+		RISCOS_Profile( com_frameNumber );
+#endif
 
 		// set idLib frame number for frame based memory dumps
 		idLib::frameNumber = com_frameNumber;
@@ -2596,8 +2699,19 @@ void idCommonLocal::Frame( void ) {
 				} // else a new tic is started anyway (which often means that this frame was too long)
 			}
 			else if ( com_ticNumber == ticNumAtStart ) {
+#ifdef __riscos__
+				double riscos_w = Sys_MillisecondsPrecise();
 				Com_WaitForNextTicStart();
+				riscos_t[4] = Sys_MillisecondsPrecise() - riscos_w;	// waiting for the next tic (printed next frame)
+#else
+				Com_WaitForNextTicStart();
+#endif
 			}
+#ifdef __riscos__
+			else {
+				riscos_t[4] = 0;
+			}
+#endif
 			// else the com_ticNumber has already been updated and it's past time to start the next frame
 		}
 
