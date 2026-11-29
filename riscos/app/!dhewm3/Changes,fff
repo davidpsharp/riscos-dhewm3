@@ -16,6 +16,10 @@ Newest first. !Help has the details of how to play.
   then a crash). On a Pi the quality settings no longer undo !dhewm3's
   texture limits, and texture compression stays on.
 - Built on Andy Youll's latest SDL for RISC OS.
+- Vertical sync is off in a window. With it on, Andy's latest SDL waits for
+  each vsync while other programs run, and the game's sound stalls meanwhile:
+  with sound playing the frame rate fell into stretches of about 10 frames a
+  second (the Mars City canteen on a Pi 4 averaged 22; it now averages 39).
 
 0.2.4 (27 November 2026)
 - Fixed: the free demo could crash while its first level loaded on a
