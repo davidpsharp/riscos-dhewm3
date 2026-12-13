@@ -3,6 +3,22 @@ dhewm3 for RISC OS: changes
 
 Newest first. !Help has the details of how to play.
 
+0.2.6 (test builds, 13 December 2026)
+- Recorded demos play back much faster. The game timed every small read
+  from its data files, which cost a lot on emulators: Doom 3's own
+  benchmark (timedemo demo1) went from about 25 to 56 frames a second on
+  RoMac, and from about 14 to 25 on a slower PC under RoWin.
+- Built on Andy Youll's SDL from riscos-mesa 20.3.5-28 instead of the
+  port's own copy (his now includes the port's changes: the icon bar menu,
+  Help, Info, and the window and pointer fixes). Needs !MesaLibs 20.3.5-27
+  or later.
+- Vertical sync, if you turn it on in the game's settings, no longer makes
+  the game stutter with sound playing: in Mars City's canteen on a Pi 4 it
+  plays at about 37 frames a second with vsync, smoothly, against 44
+  without. Vsync stays off by default.
+- On RISC OS on Linux, !MesaLibs 20.3.5-27 and later need NativeSupport
+  0.51 or later: update RISC OS on Linux first.
+
 0.2.5 (29 November 2026)
 - Draws through Mesa 20.3.5-26 from !MesaLibs, shared with other programs,
   instead of its own copy: needs !MesaLibs and !SharedLibs from PackMan (see

@@ -490,6 +490,11 @@ try_again:
 		SDL_SetHint( "SDL_RISCOS_APP_PORTED_BY", "David Sharp" );
 		if ( riscos_version && *riscos_version )
 			SDL_SetHint( "SDL_RISCOS_APP_VERSION", riscos_version );
+		// With vsync on in a window, SDL waits for the vsync in Wimp_PollIdle; this hint lets the
+		// game's own threads (sound, async tics) run in that wait. Mars City's canteen on a Pi 4
+		// (riscos-mesa 20.3.5-28, sound on): vsync on went from 25.7 fps with 341 frames of 80 ms
+		// or more in 98 s to 37.0 fps with none. It changes nothing with vsync off (the default).
+		SDL_SetHint( "SDL_RISCOS_WAIT_THREADS", "1" );
 		window = SDL_CreateWindow(riscos_title.c_str(),
 	  #else
 		window = SDL_CreateWindow(ENGINE_VERSION,

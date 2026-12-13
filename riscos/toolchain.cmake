@@ -19,16 +19,10 @@ execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=mixed-stubs
 # -rdynamic goes on the game's link line with the shared libraries (SDL2_LIBRARY): on a link
 # with no shared library (CMake's compiler checks) ld 2.30 crashes.
 set(CMAKE_EXE_LINKER_FLAGS_INIT "")
-# SDL: riscos/sdl2/build.sh's (riscos-mesa's RISC OS SDL with this port's patches), static,
-# else the devkit's static one.
-get_filename_component(_sdl_stage ${CMAKE_CURRENT_LIST_DIR}/../build/riscos-sdl2/stage ABSOLUTE)
-if(EXISTS ${_sdl_stage}/lib/libSDL2.a)
-  set(_sdl_lib ${_sdl_stage}/lib/libSDL2.a)
-  set(_sdl_inc ${_sdl_stage}/include/SDL2)
-else()
-  set(_sdl_lib ${_devkit}/lib/libSDL2.a)
-  set(_sdl_inc ${_devkit}/include/SDL2)
-endif()
+# SDL: the devkit's, static: SDL 2.32.10 with Andy's RISC OS drivers, which carry this port's own
+# changes (icon bar menu, app directory, pointer, window position) from riscos-mesa 20.3.5-27.
+set(_sdl_lib ${_devkit}/lib/libSDL2.a)
+set(_sdl_inc ${_devkit}/include/SDL2)
 set(SDL2_INCLUDE_DIR ${_sdl_inc} CACHE PATH "")
 if(DEFINED ENV{D3_STATIC})
   # for comparison: Mesa linked in, as before (riscos/build.sh with D3_STATIC=1 and B=...)
