@@ -11,7 +11,7 @@ V=$(cat VERSION)
 OUT=build/dhewm3-riscos-$V.zip
 M=build/release-manifest.txt
 APP=build/riscos/app/!dhewm3
-test -f "$APP/dhewm3,ff8" || { echo "no $APP: run riscos/package.sh first" >&2; exit 1; }
+test -f "$APP/dhewm3,e1f" || { echo "no $APP: run riscos/package.sh first" >&2; exit 1; }
 
 : > "$M"
 # name,xxx -> "xxx  zip/name  source"; names with no suffix are data (ffd)

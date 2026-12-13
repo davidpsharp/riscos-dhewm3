@@ -211,6 +211,17 @@ numbers go in the README as the ioquake3 port does.
 - Release zip with roszip, SemVer and tag `riscos-v<ver>`. Nothing is published without
   David's go-ahead.
 
+## Backlog
+- **A show-off video (David, 2026-12-13):** a silky smooth recording of the retail `demo1`
+  playing on RoMac, with the frame rate on screen, to show off Doom 3 and RoMac.
+  - Use `playdemo demo1`, which plays at the recorded speed, rather than `timedemoquit`, which
+    plays as fast as it can and so looks uneven. Turn on vsync (`r_swapInterval 1`) and
+    `com_showFPS 1`.
+  - Record the RoMac window with macOS's screen recording at 60 fps, with sound on.
+  - Check first that it holds a steady 60 in this run (`com_speeds 1`), and pick a window
+    size that does.
+  - Ask David before anything is published.
+
 ## Not in scope (for now)
 - Software rendering as a supported way to play.
 - Pi 3 and earlier, and the Risc PC.
