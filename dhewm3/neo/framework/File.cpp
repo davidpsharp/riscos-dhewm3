@@ -1251,7 +1251,7 @@ idFile_InZip::~idFile_InZip
 #include <sys/time.h>
 // RISC OS port: time spent opening, reading and closing files in pk4s, printed with each map
 // load's "msec to load" (Session.cpp) to find where loading time goes.
-long long riscos_zip_us[3];	// open, read, close
+long long riscos_zip_us[3];	// open, (unused), close
 extern "C" long long riscos_read_us, riscos_read_bytes;	// minizip/ioapi.c
 extern "C" int riscos_read_calls, riscos_opens_pooled, riscos_opens_new;
 int riscos_zip_opens;
@@ -1262,8 +1262,8 @@ long long riscos_now_us( void ) {
 }
 void riscos_zip_stats( const char *what ) {
 	if ( what ) {
-		common->Printf( "pk4 files during %s: %d opened, %lld ms opening, %lld ms reading, %lld ms closing\n",
-			what, riscos_zip_opens, riscos_zip_us[0] / 1000, riscos_zip_us[1] / 1000, riscos_zip_us[2] / 1000 );
+		common->Printf( "pk4 files during %s: %d opened, %lld ms opening, %lld ms closing\n",
+			what, riscos_zip_opens, riscos_zip_us[0] / 1000, riscos_zip_us[2] / 1000 );
 		common->Printf( "pk4 reads from the disc: %d reads, %lld KB, %lld ms\n",
 			riscos_read_calls, riscos_read_bytes / 1024, riscos_read_us / 1000 );
 		common->Printf( "pk4 handles: %d reused, %d opened\n", riscos_opens_pooled, riscos_opens_new );
@@ -1301,13 +1301,9 @@ Properly handles partial reads
 =================
 */
 int idFile_InZip::Read( void *buffer, int len ) {
-#ifdef __riscos__
-	long long const start = riscos_now_us();
+	// (RISC OS port: not timed. A demo is read a few bytes at a time, and two gettimeofday calls
+	// a read were 60% of a timedemo on RoMac. ioapi.c times the reads from the disc.)
 	int l = unzReadCurrentFile( z, buffer, len );
-	riscos_zip_us[1] += riscos_now_us() - start;
-#else
-	int l = unzReadCurrentFile( z, buffer, len );
-#endif
 	fileSystem->AddToReadCount( l );
 	return l;
 }
