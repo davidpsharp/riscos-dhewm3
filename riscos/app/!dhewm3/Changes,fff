@@ -8,10 +8,11 @@ Newest first. !Help has the details of how to play.
   from its data files, which cost a lot on emulators: Doom 3's own
   benchmark (timedemo demo1) went from about 25 to 56 frames a second on
   RoMac, and from about 14 to 25 on a slower PC under RoWin.
-- Built on Andy Youll's SDL from riscos-mesa 20.3.5-28 instead of the
-  port's own copy (his now includes the port's changes: the icon bar menu,
-  Help, Info, and the window and pointer fixes). Needs !MesaLibs 20.3.5-27
-  or later.
+- Uses Andy Youll's SDL and OpenAL from !MesaLibs instead of copies of its
+  own, so his fixes reach the game without a new dhewm3 (his SDL now
+  includes the port's changes: the icon bar menu, Help, Info, and the
+  window and pointer fixes). Needs !MesaLibs 20.3.5-28 or later. The game's
+  file is 7 MB instead of 9.
 - Vertical sync, if you turn it on in the game's settings, no longer makes
   the game stutter with sound playing: in Mars City's canteen on a Pi 4 it
   plays at about 37 frames a second with vsync, smoothly, against 44

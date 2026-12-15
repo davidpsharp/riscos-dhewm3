@@ -20,7 +20,7 @@ It runs on:
   with "Text relocation of data symbol"): update RISC OS on Linux first.
 
 You need, in !Boot.Resources, !RISC3D (0.34 or later on a Pi 4), !MesaLibs
-(20.3.5-27 or later: the OpenGL libraries, shared by RISC OS programs that use
+(20.3.5-28 or later: the OpenGL libraries, shared by RISC OS programs that use
 them) and !SharedLibs, and the modules SharedUnixLibrary (1.16 or later) and
 ARMEABISupport (1.03 or later). PackMan installs them all for you; restart the
 computer after installing them. PackMan needs to be version 0.9.8 or later

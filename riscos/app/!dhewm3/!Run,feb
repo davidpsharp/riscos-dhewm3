@@ -15,10 +15,10 @@ RMEnsure RISC3D 0.05 Error dhewm3 needs RISC3D 0.05 or later (from PackMan) to d
 | !MesaLibs puts the loader into !SharedLibs if it's missing.
 If "<SharedLibs$Dir>" = "" Then IfThere Boot:Resources.!SharedLibs.!Boot Then Run Boot:Resources.!SharedLibs.!Boot
 If "<MesaLibs$Dir>" = "" Then IfThere Boot:Resources.!MesaLibs.!Boot Then Run Boot:Resources.!MesaLibs.!Boot
-If "<MesaLibs$Dir>" = "" Then Error dhewm3 needs !MesaLibs (20.3.5-27 or later, from PackMan) in !Boot.Resources
+If "<MesaLibs$Dir>" = "" Then Error dhewm3 needs !MesaLibs (20.3.5-28 or later, from PackMan) in !Boot.Resources
 Unset dhewm3$SO2
 IfThere SharedLibs:lib.ld-riscos-eabihf/so Then Set dhewm3$SO2 1
-If "<dhewm3$SO2>" = "" Then Error dhewm3 needs !SharedLibs with ld-riscos/so/2 in !Boot.Resources: install !MesaLibs 20.3.5-27 or later from PackMan, which provides it
+If "<dhewm3$SO2>" = "" Then Error dhewm3 needs !SharedLibs with ld-riscos/so/2 in !Boot.Resources: install !MesaLibs 20.3.5-28 or later from PackMan, which provides it
 Unset dhewm3$SO2
 
 WimpSlot -min 6144K -max 6144K

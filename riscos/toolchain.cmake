@@ -19,18 +19,20 @@ execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=mixed-stubs
 # -rdynamic goes on the game's link line with the shared libraries (SDL2_LIBRARY): on a link
 # with no shared library (CMake's compiler checks) ld 2.30 crashes.
 set(CMAKE_EXE_LINKER_FLAGS_INIT "")
-# SDL: the devkit's, static: SDL 2.32.10 with Andy's RISC OS drivers, which carry this port's own
-# changes (icon bar menu, app directory, pointer, window position) from riscos-mesa 20.3.5-27.
+# SDL and OpenAL Soft: !MesaLibs' shared libSDL2-2.0.so.0 and libopenal.so.1 (riscos-mesa 20.3.5-28
+# or later), so Andy's SDL fixes reach the game without a new build. SDL 2.32.10 with his RISC OS
+# drivers, which carry this port's own changes (icon bar menu, app directory, pointer, window
+# position). The shared OpenAL plays through the shared SDL, so there's one SDL. D3_STATIC links
+# the devkit's static SDL and OpenAL and Mesa in, for comparisons.
 set(_sdl_lib ${_devkit}/lib/libSDL2.a)
 set(_sdl_inc ${_devkit}/include/SDL2)
 set(SDL2_INCLUDE_DIR ${_sdl_inc} CACHE PATH "")
 if(DEFINED ENV{D3_STATIC})
   # for comparison: Mesa linked in, as before (riscos/build.sh with D3_STATIC=1 and B=...)
   set(SDL2_LIBRARY "-static;${_sdl_lib};${_devkit}/lib/libEGL.a;${_devkit}/lib/libOSMesa.a;-Wl,-u,riscos_mesa_gpu;${_devkit}/lib/libMesaGPU.a;stdc++;${_devkit}/lib/libz.a;m" CACHE STRING "")
+  set(OPENAL_LIBRARY ${_devkit}/lib/libopenal.a CACHE FILEPATH "")
 else()
-  set(SDL2_LIBRARY "-rdynamic;-Wl,-rpath-link=${_mixed_stubs};${_sdl_lib};-L${_devkit}/lib/shared;-lEGL;-lOSMesa;-lMesaGPU;-ldl;${_devkit}/lib/libz.a;m" CACHE STRING "")
+  set(SDL2_LIBRARY "-rdynamic;-Wl,-rpath-link=${_mixed_stubs};-L${_devkit}/lib/shared;-lSDL2;-lEGL;-lOSMesa;-lMesaGPU;-ldl;${_devkit}/lib/libz.a;m" CACHE STRING "")
+  set(OPENAL_LIBRARY ${_devkit}/lib/shared/libopenal.so CACHE FILEPATH "")
 endif()
-# OpenAL Soft, static: it plays through SDL, which is linked in (the shared one would bring a
-# second, shared SDL)
 set(OPENAL_INCLUDE_DIR ${_devkit}/include CACHE PATH "")
-set(OPENAL_LIBRARY ${_devkit}/lib/libopenal.a CACHE FILEPATH "")

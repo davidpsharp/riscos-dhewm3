@@ -32,13 +32,13 @@ How the full game's GPU memory problem was found and fixed is in
 From the home page, from PackMan (package dhewm3), or from this repository's Releases page:
 `dhewm3-riscos-<version>.zip`, a RISC OS zip (types kept by SparkFS, !SparkPlug or Info-ZIP
 UnZip) holding `!dhewm3`. It needs RISC OS 5 on ARMv7 or later, SharedUnixLibrary and
-ARMEABISupport, and in `!Boot.Resources` !MesaLibs 20.3.5-27 or later, !SharedLibs and, on a Pi 4,
+ARMEABISupport, and in `!Boot.Resources` !MesaLibs 20.3.5-28 or later, !SharedLibs and, on a Pi 4,
 RISC3D 0.34 or later. PackMan (0.9.8 or later) installs them, from Andy Youll's source and
 riscos.info's.
 
 ## Building
 GCCSDK cross-compiler in Docker (image `doom3-riscos-28`: riscos-crossdev 1.14 with riscos-mesa's
-20.3.5-28 devkit, whose SDL 2 it links; the game links Mesa from !MesaLibs, or links it in with
+20.3.5-28 devkit). The game loads Mesa, SDL 2 and OpenAL Soft from !MesaLibs, or links them in with
 `D3_STATIC=1`). Build the image with `docker build --platform linux/amd64 -t doom3-riscos-28 riscos/docker`.
 - `riscos/sdk.sh riscos/build.sh`: the game;
 - `riscos/sdk.sh riscos/package.sh`: the app, in `build/riscos/app/!dhewm3`.
