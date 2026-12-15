@@ -1333,6 +1333,12 @@ if(CORE)
 
 	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_core} ${src_sys_base} ${src_sys_core} ${src_imgui} ${src_editor_tools})
 
+	if(CMAKE_SYSTEM_NAME STREQUAL "RISCOS")
+		# RISC OS port: USB game pads (USBJoystick) as SDL game controllers (riscos/riscospads, zlib)
+		target_sources(${DHEWM3BINARY} PRIVATE ${CMAKE_SOURCE_DIR}/../../riscos/riscospads/riscos_pads.c)
+		target_include_directories(${DHEWM3BINARY} PRIVATE ${CMAKE_SOURCE_DIR}/../../riscos/riscospads)
+	endif()
+
 	target_include_directories(${DHEWM3BINARY} PRIVATE "${CMAKE_SOURCE_DIR}/libs/imgui")
 
 if(HARDLINK_GAME)

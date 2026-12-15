@@ -26,6 +26,9 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifdef __riscos__
+#include "riscos_pads.h" // RISC OS port: USB game pads through USBJoystick
+#endif
 #include "sys/sys_sdl.h"
 
 #include "sys/platform.h"
@@ -979,6 +982,9 @@ void Sys_InitInput() {
 	// (I think this also was the default before 2.0.12?)
 	SDL_SetHint("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "0");
 
+#ifdef __riscos__
+	RISCOS_Pads_Poll(); // the pads USBJoystick has, as SDL game controllers
+#endif
 	const int NumJoysticks = SDL_NumJoysticks();
 	for( int i = 0; i < NumJoysticks; ++i )
 	{
@@ -996,6 +1002,9 @@ Sys_ShutdownInput
 =================
 */
 void Sys_ShutdownInput() {
+#ifdef __riscos__
+	RISCOS_Pads_Quit();
+#endif
 	kbd_polls.Clear();
 	mouse_polls.Clear();
 	joystick_polls.Clear();
@@ -1877,6 +1886,7 @@ void Sys_GenerateEvents() {
 	handleMouseGrab();
 #ifdef __riscos__
 	RISCOS_SyncVars();
+	RISCOS_Pads_Poll(); // pads plugged in or out; once a frame, before the events are read
 #endif
 
 	char *s = Sys_ConsoleInput();

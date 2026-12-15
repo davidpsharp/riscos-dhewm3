@@ -13,6 +13,10 @@ Newest first. !Help has the details of how to play.
   includes the port's changes: the icon bar menu, Help, Info, and the
   window and pointer fixes). Needs !MesaLibs 20.3.5-28 or later. The game's
   file is 7 MB instead of 9.
+- USB game pads: a pad plugged into the computer works as a game
+  controller, through Richard Walker's USBJoystick module (the app
+  carries a copy, used if !System hasn't one). Not yet tried with a real
+  pad on a Pi.
 - Vertical sync, if you turn it on in the game's settings, no longer makes
   the game stutter with sound playing: in Mars City's canteen on a Pi 4 it
   plays at about 37 frames a second with vsync, smoothly, against 44

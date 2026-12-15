@@ -9,6 +9,10 @@ RMEnsure SharedUnixLibrary 1.16 IfThere System:Modules.SharedULib Then RMLoad Sy
 RMEnsure SharedUnixLibrary 1.16 Error dhewm3 needs SharedUnixLibrary 1.16 or later (from PackMan)
 RMEnsure ARMEABISupport 1.03 IfThere System:Modules.ARMEABISupport Then RMLoad System:Modules.ARMEABISupport
 RMEnsure ARMEABISupport 1.03 Error dhewm3 needs ARMEABISupport 1.03 or later (from PackMan)
+| Game pads: Richard Walker's USBJoystick, from !System if it's there, else the app's copy
+| (dhewm3$NoJoystick set: neither)
+If "<dhewm3$NoJoystick>"="" Then RMEnsure USBJoystick 0.26 IfThere System:Modules.USBJoystick Then RMLoad System:Modules.USBJoystick
+If "<dhewm3$NoJoystick>"="" Then RMEnsure USBJoystick 0.26 RMLoad <dhewm3$Dir>.USBJoystick
 RMEnsure RISC3D 0.05 Error dhewm3 needs RISC3D 0.05 or later (from PackMan) to draw with the GPU: without it Doom 3 would be far too slow to play
 | The game loads Mesa (OpenGL, EGL and the Pi 4's GPU driver) from !MesaLibs through !SharedLibs'
 | loader (a "mixed" program), so a newer !MesaLibs reaches it without a new dhewm3. Booting

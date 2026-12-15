@@ -76,6 +76,12 @@ pointer go; the game draws its own pointer inside the window) or Shift+Esc
 (the console, with the desktop's pointer). Click in the game window to carry
 on.
 
+Game pads: a USB game pad works as a controller (move, look, fire, and the
+menus), through Richard Walker's USBJoystick module. !dhewm3 carries a copy,
+used if !System hasn't USBJoystick 0.26 or later. To stop !dhewm3 loading
+it, *Set dhewm3$NoJoystick 1 before running the app. (Not yet tried with a
+real pad on a Pi.)
+
 To see the frame rate: open the console, type  com_showFPS 1  and press
 Return.
 
@@ -159,5 +165,6 @@ Credits
 -------
 
 Doom 3 (c) id Software. dhewm3: Daniel Gibson and contributors, GPL 3
-(see the source). RISC3D, riscos-mesa: Andrew Youll. Port: David Sharp.
+(see the source). RISC3D, riscos-mesa: Andrew Youll. USBJoystick: Richard Walker (Apache 2.0,
+in the Licences file). Port: David Sharp.
 Licence: GPL 3, in the COPYING file. Source: https://github.com/davidpsharp/riscos-dhewm3
