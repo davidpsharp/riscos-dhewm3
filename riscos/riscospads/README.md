@@ -44,6 +44,12 @@ RISCOS_Pads_Quit();   /* before SDL_QuitSubSystem(SDL_INIT_JOYSTICK) or SDL_Quit
   order and buttons in HID order, and the first hat or D-pad becomes the hat. That's the order
   SDL's macOS driver gives the same pads.
 - **Known pads:** SDL's macOS mappings fit, looked up by USB vendor, product and version.
+- **Pads USBJoystick reports differently:** a few mappings in `riscos_pads.c`
+  (`riscos_pads_fixes`) come first. The Google Stadia Controller's triggers come only as
+  buttons 18 (right) and 19 (left), not as axes.
+- **Seeing what a pad reports:** `*Set RISCOSPads$Debug 1` before starting the program. Each pad's
+  axes (HID page, usage, type and range) and the mapping chosen then go to stderr, and so do the
+  raw values as they change.
 - **Other pads:** the mapping comes from the axis types and DirectInput's usual button order.
 - **What SDL receives:** the result goes to SDL already in its layout: 15 buttons (A to D-pad
   right) and 6 axes, with triggers from -32768 (released) to 32767.
@@ -52,5 +58,5 @@ RISCOS_Pads_Quit();   /* before SDL_QuitSubSystem(SDL_INIT_JOYSTICK) or SDL_Quit
 ## Tested
 
 Quake 3 0.2.5 on RoMac, with its fake HID pad (`RUNWAY_HID_FAKE=1`): "Runway test pad" became a
-game controller, and its A button and its stick drove the game. It hasn't been tried with a
-real pad on a Pi yet.
+game controller, and its A button and its stick drove the game. On a Pi 4 (Quake 3 0.2.7):
+a Google Stadia Controller over USB worked apart from its triggers, which led to the fix above.

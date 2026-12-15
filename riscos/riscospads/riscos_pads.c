@@ -296,20 +296,37 @@ static int pad_debug(void)
     return debug;
 }
 
+/* Pads that USBJoystick reports differently from SDL's macOS driver, as
+   mappings in SDL's form (vendor and product; any version). Checked first.
+   - Google Stadia Controller: USBJoystick 0.26 gives its analogue triggers
+     (Simulation page Accelerator and Brake) only as buttons 18 (right) and
+     19 (left), not as axes 4 and 5. */
+static const char *const riscos_pads_fixes[] = {
+    "03000000d11800000094000000000000,Google Stadia Controller,a:b0,b:b1,back:b6,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,leftstick:b9,lefttrigger:b19,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b10,righttrigger:b18,rightx:a2,righty:a3,start:b7,x:b2,y:b3,",
+    NULL
+};
+
 /* SDL's mapping for the pad, by USB IDs (and version if one matches); the
    name it gives goes in name. */
 static const char *pad_find_mapping(const pad *p, char *name, size_t name_size)
 {
     char want[33];
     const char *best = NULL;
-    int i;
+    int i, best_fixed = 0;
 
     /* SDL's GUID for a USB HID device on macOS: bus, CRC (0), vendor,
        product and version, 16 bits each and little endian, with gaps */
     snprintf(want, sizeof(want), "03000000%02x%02x0000%02x%02x0000%02x%02x0000",
              p->vendor & 0xFF, p->vendor >> 8, p->product & 0xFF, p->product >> 8,
              p->version & 0xFF, p->version >> 8);
-    for (i = 0; riscos_pads_mappings[i]; i++) {
+    for (i = 0; riscos_pads_fixes[i]; i++) {
+        if (strncmp(riscos_pads_fixes[i], want, 24) == 0) {
+            best = riscos_pads_fixes[i];
+            best_fixed = 1;
+            break;
+        }
+    }
+    for (i = 0; !best_fixed && riscos_pads_mappings[i]; i++) {
         const char *m = riscos_pads_mappings[i];
         if (strncmp(m, want, 32) == 0) {
             best = m;

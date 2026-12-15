@@ -15,8 +15,9 @@ Newest first. !Help has the details of how to play.
   file is 7 MB instead of 9.
 - USB game pads: a pad plugged into the computer works as a game
   controller, through Richard Walker's USBJoystick module (the app
-  carries a copy, used if !System hasn't one). Not yet tried with a real
-  pad on a Pi.
+  carries a copy, used if !System hasn't one). A Google Stadia pad's
+  triggers work too. *Set RISCOSPads$Debug 1 logs each pad's axes and
+  buttons to !dhewm3.stderr.
 - Vertical sync, if you turn it on in the game's settings, no longer makes
   the game stutter with sound playing: in Mars City's canteen on a Pi 4 it
   plays at about 37 frames a second with vsync, smoothly, against 44
