@@ -1465,12 +1465,89 @@ void Update_Autoexec(bool pi_settings)
 	fprintf(stderr, "launcher: %s the Pi texture settings in autoexec.cfg\n", pi_settings ? "put" : "took out");
 }
 
+// 0.2.6 shows the frame rate by default (com_showFPS 1), but the game writes every saved setting
+// into dhewm.cfg, so a copy that had been played before keeps com_showFPS 0. Once only, the
+// launcher takes that line out (the full game's and the demo's), so the frame rate shows; after that, the player's choice stays.
+// home.dhewm3.ShowFPSDone marks it done.
+void Show_FPS_Once(void)
+{
+	std::string const done = App_Path("home/dhewm3/ShowFPSDone");
+	FILE * f = fopen(done.c_str(), "r");
+	if (f != nullptr) {
+		fclose(f);
+		return;
+	}
+	for (char const * game : { "base", "demo" }) {	// the full game's, and the free demo's
+	std::string const path = App_Path((std::string("home/dhewm3/") + game + "/dhewm.cfg").c_str());
+	std::string old, kept;
+	f = fopen(path.c_str(), "r");
+	if (f != nullptr) {
+		char line[1024];
+		while (fgets(line, sizeof(line), f) != nullptr) {
+			old += line;
+			if (strncmp(line, "seta com_showFPS ", 17) != 0) {
+				kept += line;
+			}
+		}
+		fclose(f);
+		if (kept != old) {
+			f = fopen(path.c_str(), "w");
+			if (f == nullptr || fwrite(kept.data(), 1, kept.size(), f) != kept.size()) {
+				fprintf(stderr, "launcher: couldn't update %s\n", path.c_str());
+			} else {
+				fprintf(stderr, "launcher: took com_showFPS out of %s's dhewm.cfg (once), so the frame rate shows\n", game);
+			}
+			if (f != nullptr) {
+				fclose(f);
+			}
+		}
+	}
+	}
+	mkdir(App_Path("home").c_str(), 0777);
+	mkdir(App_Path("home/dhewm3").c_str(), 0777);
+	f = fopen(done.c_str(), "w");
+	if (f != nullptr) {
+		fputs("!dhewm3's launcher took com_showFPS out of dhewm.cfg once, so the frame rate shows (0.2.6).\n"
+			"While this file is here it won't do it again.\n", f);
+		fclose(f);
+	}
+}
+
 bool V3DRender_Loaded(void)
 {
 	_kernel_swi_regs regs;
 	regs.r[0] = 18;	// OS_Module 18: look up a module by name
 	regs.r[1] = (int)"V3DRender";
 	return _kernel_swi(OS_Module, &regs, &regs) == nullptr;
+}
+
+// V3DRender's version in hundredths (0.61: 61), from its module help string (-1: not loaded or
+// unreadable)
+int V3DRender_Version(void)
+{
+	_kernel_swi_regs regs;
+	regs.r[0] = 18;	// OS_Module 18: r3 is the module's base
+	regs.r[1] = (int)"V3DRender";
+	if (_kernel_swi(OS_Module, &regs, &regs) != nullptr) {
+		return -1;
+	}
+	char const * base = (char const *)regs.r[3];
+	int const help = *(int const *)(base + 0x14);
+	if (help == 0) {
+		return -1;
+	}
+	char const * text = base + help;	// "V3DRender\t0.61 (13 Dec 2026) ..."
+	while (*text >= ' ') {
+		text++;
+	}
+	while (*text != 0 && (*text < '0' || *text > '9')) {
+		text++;
+	}
+	int major = 0, minor = 0;
+	if (sscanf(text, "%d.%d", &major, &minor) != 2) {
+		return -1;
+	}
+	return major * 100 + minor;
 }
 
 bool Oscli_Ok(std::string const & command);
@@ -1673,6 +1750,7 @@ bool Prepare_GPU_For_Game(void)
 	bool const full_game = File_Size("base/pak000.pk4") > 0;
 	bool const full_textures = Os_Variable("dhewm3$Textures") == "full";
 	Update_Autoexec(on_v3d && !full_textures);
+	Show_FPS_Once();
 	// the game keeps these limits when a quality preset is chosen in its settings (Common.cpp)
 	_kernel_setenv("dhewm3$PiTextures", on_v3d && !full_textures ? "on" : "");
 	if (!on_v3d) {
@@ -1764,9 +1842,24 @@ int GPU_Pool_MB(void)
 	return kb >= 0 ? kb / 1024 : -1;
 }
 
+// Only for V3DRender before 0.51: from 0.51 V3DRender keeps each program's peak by itself, and its
+// notes ask programs not to set the pool. Without it the speed is about the same (Mars City's
+// canteen on a Pi 4, a turn: 15 s against 13.7 s, within the noise). (It was first suspected of
+// the momentary black frames seen in 0.2.6's tests; they come from !MesaLibs 20.3.5-29 and later,
+// with or without the pool: riscos-mesa issue 10.)
 void Raise_GPU_Pool(void)
 {
 	if (PoolToRestoreMB >= 0 || !V3DRender_Loaded()) {
+		return;
+	}
+	int const version = V3DRender_Version();
+	if (version < 0) {
+		fprintf(stderr, "launcher: V3DRender's version unreadable: pool left as it is\n");
+		return;
+	}
+	if (version >= 51) {
+		fprintf(stderr, "launcher: V3DRender %d.%02d keeps the game's memory itself: pool left as it is\n",
+			version / 100, version % 100);
 		return;
 	}
 	int const pool = GPU_Pool_MB();

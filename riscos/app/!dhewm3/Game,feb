@@ -9,7 +9,7 @@ RMEnsure PThreadTicker 0.03 RMLoad <dhewm3$Dir>.PThrTicker
 | Sound: SharedSoundBuffer if it's in !System, else DigitalRenderer.
 RMEnsure StreamManager 0.03 IfThere System:Modules.StreamMan Then RMLoad System:Modules.StreamMan
 RMEnsure SharedSoundBuffer 0.07 IfThere System:Modules.SSBuffer Then RMLoad System:Modules.SSBuffer
-RMEnsure DigitalRenderer 0.55 IfThere System:Modules.DRenderer Then RMLoad System:Modules.DRenderer
+RMEnsure DigitalRenderer 0.56 IfThere System:Modules.DRenderer Then RMLoad System:Modules.DRenderer
 
 | Settings and saves in !dhewm3.home for now
 | (absolute: RISC OS has one current directory for the whole machine, and another program may

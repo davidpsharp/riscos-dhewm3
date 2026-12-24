@@ -67,7 +67,7 @@ If you have questions concerning this license or the applicable additional terms
 #include <swis.h>
 static unsigned int riscos_counterRate, riscos_counterPeriod;
 static void riscos_clock_gettime( struct timespec *ts ) {
-	unsigned int cs1, cs2, count;
+	unsigned int cs1, count;
 	unsigned long long us;
 	if ( !riscos_counterRate ) {
 		if ( _swix( OS_Hardware, _IN(0)|_INR(8,9)|_OUT(0), 0, 0, 19, &riscos_counterRate ) ||
@@ -77,16 +77,24 @@ static void riscos_clock_gettime( struct timespec *ts ) {
 			riscos_counterPeriod = 0;
 		}
 	}
-	do {
-		_swix( OS_ReadMonotonicTime, _OUT(0), &cs1 );
-		count = 0;
-		if ( riscos_counterPeriod )
-			_swix( OS_Hardware, _IN(0)|_INR(8,9)|_OUT(0), 0, 0, 21, &count );
-		_swix( OS_ReadMonotonicTime, _OUT(0), &cs2 );
-	} while ( cs1 != cs2 );
+	// Two SWIs, not three or more: on RISC OS on Linux (RoMac, RoWin) each SWI is a trap, and the
+	// counter read a Linux timer_gettime, and the game asks for the time many times a frame. A
+	// centisecond tick between the two reads can make the result up to 10 ms early (and RoMac's
+	// counter can restart before the centisecond count moves on), so the time is clamped never to
+	// go back: a short pause instead of a negative frame time (as in the ioquake3 port, 0.2.16).
+	static unsigned long long riscos_last_us;
+	_swix( OS_ReadMonotonicTime, _OUT(0), &cs1 );
+	count = 0;
+	if ( riscos_counterPeriod )
+		_swix( OS_Hardware, _IN(0)|_INR(8,9)|_OUT(0), 0, 0, 21, &count );
 	us = (unsigned long long)cs1 * 10000;
 	if ( riscos_counterPeriod && count <= riscos_counterPeriod )
 		us += (unsigned long long)( riscos_counterPeriod - count ) * 1000000 / riscos_counterRate;
+	unsigned long long const last = __atomic_load_n( &riscos_last_us, __ATOMIC_RELAXED );	// threads share it
+	if ( us < last )
+		us = last;
+	else
+		__atomic_store_n( &riscos_last_us, us, __ATOMIC_RELAXED );
 	ts->tv_sec = (time_t)( us / 1000000 );
 	ts->tv_nsec = (long)( us % 1000000 ) * 1000;
 }

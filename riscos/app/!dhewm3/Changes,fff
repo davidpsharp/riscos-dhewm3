@@ -3,7 +3,7 @@ dhewm3 for RISC OS: changes
 
 Newest first. !Help has the details of how to play.
 
-0.2.6 (test builds, 13 December 2026)
+0.2.6 (24 December 2026)
 - Recorded demos play back much faster. The game timed every small read
   from its data files, which cost a lot on emulators: Doom 3's own
   benchmark (timedemo demo1) went from about 25 to 56 frames a second on
@@ -13,11 +13,25 @@ Newest first. !Help has the details of how to play.
   includes the port's changes: the icon bar menu, Help, Info, and the
   window and pointer fixes). Needs !MesaLibs 20.3.5-28 or later. The game's
   file is 7 MB instead of 9.
+- The frame rate shows in the top right corner of the game (com_showFPS
+  1), also in a copy that had it off before: the first start of 0.2.6 turns
+  it on once. To hide it: com_showFPS 0 in the console (Shift+Esc); the game
+  remembers that.
 - USB game pads: a pad plugged into the computer works as a game
   controller, through Richard Walker's USBJoystick module (the app
   carries a copy, used if !System hasn't one). A Google Stadia pad's
   triggers work too. *Set RISCOSPads$Debug 1 logs each pad's axes and
   buttons to !dhewm3.stderr.
+- The launcher no longer raises the GPU driver's pool of freed memory to
+  256 MB while the game runs on a Raspberry Pi 4 with V3DRender 0.51 or
+  later: from 0.51 the driver keeps what the game needs by itself, and
+  asks programs not to set it. It still does for older V3DRenders.
+- On a Raspberry Pi 4, use !MesaLibs 20.3.5-31 or later: with 20.3.5-29
+  and 20.3.5-30 the game's window went black for a single frame now and
+  then, mostly as new areas came into sight (0.2.5 too). Andy Youll fixed
+  it in !MesaLibs 20.3.5-31.
+- The game's clock can no longer step back (on RoMac it could, by up to
+  10 ms), and reading it costs less.
 - Vertical sync, if you turn it on in the game's settings, no longer makes
   the game stutter with sound playing: in Mars City's canteen on a Pi 4 it
   plays at about 37 frames a second with vsync, smoothly, against 44
