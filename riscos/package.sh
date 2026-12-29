@@ -25,6 +25,6 @@ cp dhewm3/COPYING.txt "$A/COPYING,fff"
 # USBJoystick (game pads), which !Run loads if !System hasn't it, and its licence
 cp riscos/usbjoystick/USBJoystick,ffa "$A/"
 { printf 'Licences of the other software in !dhewm3 (the game itself: COPYING)\n\n'
-  printf 'USBJoystick 0.26 (Richard Walker, gitlab.riscosopen.org/rwalker/usbjoystick)\n\n'
+  printf 'USBJoystick 0.27 (Richard Walker, gitlab.riscosopen.org/rwalker/usbjoystick)\n\n'
   cat riscos/usbjoystick/LICENSE; } > "$A/Licences,fff"
 ls -l "$A"

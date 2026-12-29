@@ -3,11 +3,25 @@ dhewm3 for RISC OS: changes
 
 Newest first. !Help has the details of how to play.
 
+0.2.7 (29 December 2026)
+- Fixed: the game could stop at once with a data abort when another
+  module called Joystick was loaded (such as the one in the old !HID
+  package), as it answers the same calls as USBJoystick. The game now checks
+  that USBJoystick is the module answering, and everything it hands back,
+  and plays without a pad if anything looks wrong. Andy Youll's fix.
+- Game pads work with Richard Walker's USBJoystick 0.27. With 0.27 loaded
+  (from !System, or the app's own copy, now 0.27), a pad gave at most one
+  working stick axis and no D-pad.
+- Wired Xbox 360 pads, which USBJoystick reads itself, have the right
+  layout: before, their sticks were upside down, the D-pad did nothing, and
+  Back, Start and the stick buttons were mixed up.
+- Pad buttons are numbered right on pads with no known layout.
+
 0.2.6 (24 December 2026)
 - Recorded demos play back much faster. The game timed every small read
   from its data files, which cost a lot on emulators: Doom 3's own
   benchmark (timedemo demo1) went from about 25 to 56 frames a second on
-  RoMac, and from about 14 to 25 on a slower PC under RoWin.
+  RoMac, and runs at about 52 on a PC under RoWin.
 - Uses Andy Youll's SDL and OpenAL from !MesaLibs instead of copies of its
   own, so his fixes reach the game without a new dhewm3 (his SDL now
   includes the port's changes: the icon bar menu, Help, Info, and the

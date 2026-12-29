@@ -24,6 +24,9 @@ start)
 	[ "$2" = --window ] || export RUNWAY_NO_WINDOW=1
 	export ROMAC_RESOURCES="$app/Resources" ROMAC_DATA="$data" ROMAC_BIN="$app/MacOS/RoMac"
 	export RUNWAY_PROTECT=on
+	# RoMac 0.2.2 turns High Resolution on by default on Retina screens (four times the desktop
+	# pixels), which skews frame rates; keep it off unless the caller sets RUNWAY_HIRES.
+	export RUNWAY_HIRES="${RUNWAY_HIRES:-0}"
 	nohup "$app/Resources/romac" >"$log" 2>&1 &
 	echo $! > "$pidf"
 	echo "started (pid $!), log $log"

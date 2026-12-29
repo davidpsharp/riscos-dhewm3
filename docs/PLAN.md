@@ -221,6 +221,16 @@ numbers go in the README as the ioquake3 port does.
   - Check first that it holds a steady 60 in this run (`com_speeds 1`), and pick a window
     size that does.
   - Ask David before anything is published.
+- **Game pad rumble (David, 2026-12-29):** make pads rumble in Doom 3, for example when the
+  player is hurt or fires, or on explosions, as Quake 3 0.2.19 does. Not in 0.2.7.
+  - riscospads already passes SDL_GameControllerRumble on to USBJoystick 0.27's
+    Joystick_Rumble, and stops it when the game quits or a pad goes. Wired and wireless Xbox
+    360, PS3, PS4 and the PlayStation USB adaptor support rumble; the Stadia pad doesn't yet.
+  - dhewm3's Sys_SetRumble (sys/events.cpp) is an empty stub, and the game never calls it: the
+    events that should rumble have to be chosen and wired up.
+  - Error and crash exits may skip Sys_ShutdownInput (and so RISCOS_Pads_Quit). Check they
+    stop a rumble. If a crash handler calls Joystick_Rumble itself, look it up with
+    OS_SWINumberFromString first and call it only if the number is 0x43F54.
 
 ## Not in scope (for now)
 - Software rendering as a supported way to play.

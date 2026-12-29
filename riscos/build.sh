@@ -14,4 +14,8 @@ if [ ! -f $B/build.ninja ]; then
     -DHARDLINK_GAME=ON -DBASE=ON -DD3XP=OFF -DDEDICATED=OFF -DTOOLS=OFF \
     -DSDL2=ON -DIMGUI=ON -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF "$@"
 fi
+# The build date and time in the game's version line (__DATE__, __TIME__) only change when these
+# files are compiled, so compile them every time: otherwise a new build shows an old date.
+touch dhewm3/neo/framework/Common.cpp dhewm3/neo/game/gamesys/SysCvar.cpp \
+  dhewm3/neo/game/Game_local.cpp
 ninja -C $B

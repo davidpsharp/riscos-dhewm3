@@ -30,6 +30,8 @@
    as a virtual joystick SDL maps automatically. */
 
 #include <kernel.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,12 +40,20 @@
 #include "riscos_pads.h"
 #include "riscos_pads_db.h"
 
+#define OS_SWINumberFromString 0x39
+#define OS_ValidateAddress  0x3A
+
 #define Joystick_Enumerate  0x43F44
 #define Joystick_DeviceInfo 0x43F45
 #define Joystick_AxisInfo   0x43F46
 #define Joystick_AxisValues 0x43F47
+#define Joystick_HatValues  0x43F48     /* USBJoystick 0.27 */
+#define Joystick_Rumble     0x43F54     /* USBJoystick 0.27 */
 
-/* Joystick_AxisInfo's types */
+#define Joystick_Cap_Rumble 1           /* Joystick_DeviceInfo's capabilities */
+
+/* Joystick_AxisInfo's types: 1-4 are a hat's or D-pad's two digital axes up to
+   USBJoystick 0.26; from 0.27 hats aren't axes but come from Joystick_HatValues */
 #define Joystick_Axis_HatX  1
 #define Joystick_Axis_HatY  2
 #define Joystick_Axis_DPadX 3
@@ -79,8 +89,18 @@ typedef struct
     Uint32 type;
     const char *name;
     Sint32 min, mid, max;
-    int is_digital;
+    int is_digital;             /* up to 0.26 only: 0.27's records end before it */
 } pad_axis_info;
+
+/* Checked before anything in an answer is used, as another module can own these
+   SWI numbers and answer differently (see pad_have_slot_swis) */
+#define DEVICE_INFO_MIN ((int)offsetof(pad_device_info, legacy_stick_number))
+#define AXIS_INFO_MIN   ((int)offsetof(pad_axis_info, is_digital))
+#define RECORD_MAX      4096
+#define TABLE_MAX       64      /* axes or hats */
+
+/* Joystick_HatValues' directions: the same bits as SDL_HAT_* */
+#define Joystick_Hat_Mask   15
 
 #define MAX_SLOTS 32            /* Joystick_Enumerate's mask */
 #define MAX_AXES  16
@@ -107,6 +127,7 @@ typedef struct
 {
     int present;
     int attached;
+    int rumbling;               /* the last Joystick_Rumble asked for a motor to run */
     Uint16 vendor, product, version;
     SDL_JoystickID instance_id;
     char name[128];
@@ -115,7 +136,8 @@ typedef struct
     int axis[MAX_AXES];         /* input axis -> the module's axis index */
     Sint32 min[MAX_AXES], max[MAX_AXES];
     Uint32 type[MAX_AXES];
-    int hat_x, hat_y;           /* the module's axis indices, or -1 */
+    int hat_x, hat_y;           /* the module's axis indices, or -1 (USBJoystick 0.26) */
+    int hat_swi;                /* the hat is Joystick_HatValues' first (0.27) */
     int nbuttons;
     /* its mapping to SDL's layout */
     int nlinks;
@@ -127,18 +149,85 @@ static pad pads[MAX_SLOTS];
 static int generation = -1;     /* -1: no module; -2: read again */
 static Uint32 next_look;        /* when to look for the module again */
 
+/* 1 if there are len bytes of mapped memory at p, word aligned */
+static int pad_readable(const void *p, int len)
+{
+    _kernel_swi_regs r;
+    int carry = 1;
+
+    if (!p || ((uintptr_t)p & 3) || (uintptr_t)p + len < (uintptr_t)p)
+        return 0;
+    memset(&r, 0, sizeof(r));
+    r.r[0] = (intptr_t)p;
+    r.r[1] = (intptr_t)p + len;
+    return !_kernel_swi_c(OS_ValidateAddress, &r, &r, &carry) && !carry;
+}
+
+/* 1 if a module loaded calls &43F44 Joystick_Enumerate. Other Joystick modules
+   share the SWI chunk: !HID's has Joystick_Calibrate there, and can answer with
+   no error and nothing useful in the registers. With both loaded the name is
+   found but the other may still get the calls, so the answers are checked too. */
+static int pad_have_slot_swis(void)
+{
+    _kernel_swi_regs r;
+
+    memset(&r, 0, sizeof(r));
+    r.r[1] = (intptr_t)"Joystick_Enumerate";
+    return !_kernel_swi(OS_SWINumberFromString, &r, &r) && r.r[0] == Joystick_Enumerate;
+}
+
+/* A slot SWI, with the registers it doesn't write 0 rather than whatever was on
+   the stack */
+static int pad_swi(int swi, int slot, _kernel_swi_regs *r)
+{
+    memset(r, 0, sizeof(*r));
+    r->r[0] = slot;
+    return !_kernel_swi(swi, r, r);
+}
+
+/* Joystick_AxisInfo: R1 the size of a record, R2 how many, R3 the first. 0 if the
+   answer isn't that, or can't all be read. */
+static int pad_axis_table(int slot, _kernel_swi_regs *r)
+{
+    return pad_swi(Joystick_AxisInfo, slot, r) &&
+           r->r[1] >= AXIS_INFO_MIN && r->r[1] <= RECORD_MAX &&
+           r->r[2] >= 0 && r->r[2] <= TABLE_MAX &&
+           (r->r[2] == 0 || pad_readable((const void *)r->r[3], (int)(r->r[1] * r->r[2])));
+}
+
+/* The first hat's directions, or -1 if there is no hat */
+static int pad_hat(int slot)
+{
+    _kernel_swi_regs r;
+
+    if (!pad_swi(Joystick_HatValues, slot, &r) || r.r[2] <= 0 || r.r[2] > TABLE_MAX ||
+        !pad_readable((const void *)r.r[3], (int)sizeof(Uint32)))
+        return -1;
+    return (int)(*(const Uint32 *)r.r[3] & Joystick_Hat_Mask);
+}
+
 static int pad_info(int slot, const pad_device_info **info)
 {
     _kernel_swi_regs r;
-    r.r[0] = slot;
-    if (_kernel_swi(Joystick_DeviceInfo, &r, &r))
+    const pad_device_info *d;
+
+    if (!pad_swi(Joystick_DeviceInfo, slot, &r))
         return 0;
-    *info = (const pad_device_info *)r.r[2];
+    d = (const pad_device_info *)r.r[2];
+    if (!pad_readable(d, DEVICE_INFO_MIN))
+        return 0;   /* not USBJoystick's answer */
+    *info = d;
     return 1;
 }
 
+static int pad_has_hat(const pad *p)
+{
+    return p->hat_swi || p->hat_x >= 0;
+}
+
 /* Reads a slot's axes: the analogue ones in HID usage order, and the first
-   hat or D-pad (two digital axes). */
+   hat or D-pad (two digital axes up to USBJoystick 0.26; from 0.27 a hat read
+   with Joystick_HatValues). */
 static void pad_read_axes(int slot, pad *p)
 {
     _kernel_swi_regs r;
@@ -148,8 +237,8 @@ static void pad_read_axes(int slot, pad *p)
 
     p->naxes = 0;
     p->hat_x = p->hat_y = -1;
-    r.r[0] = slot;
-    if (_kernel_swi(Joystick_AxisInfo, &r, &r))
+    p->hat_swi = 0;
+    if (!pad_axis_table(slot, &r))
         return;
     size = r.r[1];
     count = r.r[2];
@@ -159,7 +248,8 @@ static void pad_read_axes(int slot, pad *p)
         const pad_axis_info *a = (const pad_axis_info *)(records + i * size);
         Uint32 k;
 
-        if (a->is_digital) {
+        /* the type, not is_digital, which 0.27's shorter records don't have */
+        if (a->type >= Joystick_Axis_HatX && a->type <= Joystick_Axis_DPadY) {
             if (a->type == Joystick_Axis_HatX && hat_x < 0) hat_x = i;
             else if (a->type == Joystick_Axis_HatY && hat_y < 0) hat_y = i;
             else if (a->type == Joystick_Axis_DPadX && dpad_x < 0) dpad_x = i;
@@ -191,6 +281,9 @@ static void pad_read_axes(int slot, pad *p)
     } else if (dpad_x >= 0 && dpad_y >= 0) {
         p->hat_x = dpad_x;
         p->hat_y = dpad_y;
+    } else {
+        if (pad_hat(slot) >= 0)
+            p->hat_swi = 1;
     }
 }
 
@@ -205,7 +298,7 @@ static void pad_add_link(pad *p, char out_kind, int out_half, int out_index,
         return;
     if (in_kind == 'a' && in_index >= p->naxes)
         return;
-    if (in_kind == 'h' && (in_index != 0 || p->hat_x < 0))
+    if (in_kind == 'h' && (in_index != 0 || !pad_has_hat(p)))
         return;
     l = &p->link[p->nlinks++];
     l->out_kind = out_kind;
@@ -305,6 +398,32 @@ static const char *const riscos_pads_fixes[] = {
     "03000000d11800000094000000000000,Google Stadia Controller,a:b0,b:b1,back:b6,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,leftstick:b9,lefttrigger:b19,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b10,righttrigger:b18,rightx:a2,righty:a3,start:b7,x:b2,y:b3,",
     NULL
 };
+
+/* USBJoystick reads Xbox 360 and Xbox One pads itself (they aren't HID),
+   always in one layout: buttons A, B, X, Y, LB, RB, Back, Start, the stick
+   clicks, then Guide (360 only); the D-pad as a hat; signed 16-bit sticks
+   with up positive; triggers on Z and Rz from 0. SDL's macOS mappings for
+   these pads expect the macOS driver's different layout (the D-pad as
+   buttons 11-14, Y down positive), so these pads get this mapping instead.
+   The axes are in usage order: X, Y, Z, Rx, Ry, Rz. */
+static const char pad_xbox_fields[] =
+    "a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,"
+    "leftstick:b8,rightstick:b9,guide:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,"
+    "leftx:a0,lefty:a1~,lefttrigger:a2,rightx:a3,righty:a4~,righttrigger:a5,";
+
+static int pad_xbox_layout(const pad *p)
+{
+    static const Uint32 types[6] = { Joystick_Axis_X, Joystick_Axis_Y, Joystick_Axis_Z,
+                                     Joystick_Axis_RX, Joystick_Axis_RY, Joystick_Axis_RZ };
+    int i;
+
+    if (p->naxes != 6 || p->nbuttons < 10 || !pad_has_hat(p))
+        return 0;
+    for (i = 0; i < 6; i++)
+        if (p->type[i] != types[i])
+            return 0;
+    return p->min[0] == -32768 && p->max[0] == 32767 && p->min[2] == 0 && p->min[5] == 0;
+}
 
 /* SDL's mapping for the pad, by USB IDs (and version if one matches); the
    name it gives goes in name. */
@@ -409,14 +528,16 @@ static void SDLCALL pad_update(void *userdata)
     Sint32 out[NAXES];
     Uint8 pressed[NBUTTONS];
     Uint8 hat = SDL_HAT_CENTERED;
-    int i, count, slot = (int)(p - pads);
+    int i, n, count, slot = (int)(p - pads);
 
     if (!joystick || !p->present)
         return;
-    r.r[0] = slot;
-    if (_kernel_swi(Joystick_AxisValues, &r, &r))
+    if (!pad_swi(Joystick_AxisValues, slot, &r))
         return;     /* gone: RISCOS_Pads_Poll sees that */
     count = r.r[2];
+    if (count < 0 || count > TABLE_MAX ||
+        (count > 0 && !pad_readable((const void *)r.r[3], count * (int)sizeof(Sint32))))
+        return;     /* another module's answer */
     values = (const Sint32 *)r.r[3];
     buttons = (Uint32)r.r[4];
     if (pad_debug()) {
@@ -449,6 +570,11 @@ static void SDLCALL pad_update(void *userdata)
         Sint32 x = values[p->hat_x], y = values[p->hat_y];
         if (x < 0) hat |= SDL_HAT_LEFT; else if (x > 0) hat |= SDL_HAT_RIGHT;
         if (y < 0) hat |= SDL_HAT_UP; else if (y > 0) hat |= SDL_HAT_DOWN;
+    } else if (p->hat_swi) {
+        int h = pad_hat(slot);
+        if (h > 0)
+            hat = (Uint8)h;
+        if (pad_debug() && hat) fprintf(stderr, "riscospads: slot %d hat %x\n", slot, (unsigned)hat);
     }
 
     for (i = 0; i < NAXES; i++)
@@ -494,12 +620,15 @@ static void SDLCALL pad_update(void *userdata)
         }
     }
 
-    for (i = 0; i < NAXES; i++)
+    /* SDL numbers a virtual pad's axes and buttons by counting only those
+       in its masks (its mapping for a pad without Guide, say, has Start as
+       button 5, not 6), so count them the same way */
+    for (i = 0, n = 0; i < NAXES; i++)
         if (p->axis_mask & (1u << i))
-            SDL_JoystickSetVirtualAxis(joystick, i, (Sint16)SDL_clamp(out[i], -32768, 32767));
-    for (i = 0; i < NBUTTONS; i++)
+            SDL_JoystickSetVirtualAxis(joystick, n++, (Sint16)SDL_clamp(out[i], -32768, 32767));
+    for (i = 0, n = 0; i < NBUTTONS; i++)
         if (p->button_mask & (1u << i))
-            SDL_JoystickSetVirtualButton(joystick, i, pressed[i] ? SDL_PRESSED : SDL_RELEASED);
+            SDL_JoystickSetVirtualButton(joystick, n++, pressed[i] ? SDL_PRESSED : SDL_RELEASED);
 }
 
 /* SDL's device index for the pad, or -1 */
@@ -512,14 +641,52 @@ static int pad_device_index(const pad *p)
     return -1;
 }
 
+/* Stops the pad's motors if a rumble is running: when a pad goes or the
+   game quits, SDL may never send its 0, 0 (a rumble cut short), and some
+   pads (Xbox One) keep the last strengths for minutes if no stop comes */
+static void pad_quiet(pad *p)
+{
+    _kernel_swi_regs r;
+
+    if (!p->rumbling)
+        return;
+    p->rumbling = 0;
+    r.r[0] = (int)(p - pads);
+    r.r[1] = r.r[2] = r.r[3] = r.r[4] = r.r[5] = 0;
+    _kernel_swi(Joystick_Rumble, &r, &r);   /* the slot may already be gone */
+}
+
 static void pad_remove(pad *p)
 {
+    pad_quiet(p);
     if (p->attached) {
         int index = pad_device_index(p);
         if (index >= 0)
             SDL_JoystickDetachVirtual(index);
     }
     memset(p, 0, sizeof(*p));
+}
+
+/* SDL_JoystickRumble / SDL_GameControllerRumble: SDL times the rumble and
+   sends 0, 0 when it's over, so the module's own duration is 0 ("until told
+   otherwise", which it still stops after Joystick_Rumble_MaxDuration, 5 s) */
+static int SDLCALL pad_rumble(void *userdata, Uint16 low, Uint16 high)
+{
+    pad *p = (pad *)userdata;
+    _kernel_swi_regs r;
+
+    r.r[0] = (int)(p - pads);
+    r.r[1] = low;
+    r.r[2] = high;
+    r.r[3] = 0;
+    r.r[4] = 0;
+    r.r[5] = 0;
+    if (pad_debug())
+        fprintf(stderr, "riscospads: slot %d rumble %u %u\n", r.r[0], (unsigned)low, (unsigned)high);
+    if (_kernel_swi(Joystick_Rumble, &r, &r))
+        return SDL_Unsupported();
+    p->rumbling = low || high;
+    return 0;
 }
 
 static void pad_add(int slot, const pad_device_info *info, Uint16 version)
@@ -538,6 +705,12 @@ static void pad_add(int slot, const pad_device_info *info, Uint16 version)
     pad_read_axes(slot, p);
 
     fields = pad_find_mapping(p, p->name, sizeof(p->name));
+    if (pad_xbox_layout(p)) {
+        if (!fields)
+            snprintf(p->name, sizeof(p->name), "%s",
+                     info->product && *info->product ? info->product : "Xbox controller");
+        fields = pad_xbox_fields;
+    }
     if (pad_debug()) {
         _kernel_swi_regs r;
         int i;
@@ -545,19 +718,21 @@ static void pad_add(int slot, const pad_device_info *info, Uint16 version)
                 slot, info->product ? info->product : "?", p->vendor, p->product, p->version,
                 (int)info->num_buttons, (int)info->num_axes);
         fprintf(stderr, "riscospads: mapping: %s\n", fields ? fields : "none (generic)");
-        r.r[0] = slot;
-        if (!_kernel_swi(Joystick_AxisInfo, &r, &r)) {
+        if (pad_axis_table(slot, &r)) {
             for (i = 0; i < r.r[2]; i++) {
                 const pad_axis_info *a = (const pad_axis_info *)((const Uint8 *)r.r[3] + i * r.r[1]);
                 fprintf(stderr, "riscospads:   module axis %d: page %x usage %x type %u %s min %d mid %d max %d%s\n",
                         i, (unsigned)a->hid_usage_page, (unsigned)a->hid_usage, (unsigned)a->type,
                         a->name ? a->name : "", (int)a->min, (int)a->mid, (int)a->max,
-                        a->is_digital ? " digital" : "");
+                        r.r[1] >= (int)sizeof(pad_axis_info) && a->is_digital ? " digital" : "");
             }
         }
         for (i = 0; i < p->naxes; i++)
             fprintf(stderr, "riscospads:   a%d = module axis %d\n", i, p->axis[i]);
-        fprintf(stderr, "riscospads:   hat = module axes %d, %d\n", p->hat_x, p->hat_y);
+        if (p->hat_swi)
+            fprintf(stderr, "riscospads:   hat = Joystick_HatValues' first\n");
+        else
+            fprintf(stderr, "riscospads:   hat = module axes %d, %d\n", p->hat_x, p->hat_y);
     }
     if (fields) {
         pad_parse_mapping(p, fields);
@@ -581,6 +756,8 @@ static void pad_add(int slot, const pad_device_info *info, Uint16 version)
     desc.name = p->name;
     desc.userdata = p;
     desc.Update = pad_update;
+    if (info->capabilities & Joystick_Cap_Rumble)
+        desc.Rumble = pad_rumble;
     index = SDL_JoystickAttachVirtualEx(&desc);
     if (index >= 0) {
         p->instance_id = SDL_JoystickGetDeviceInstanceID(index);
@@ -606,7 +783,7 @@ void RISCOS_Pads_Poll(void)
     }
     if (generation == -1 && !SDL_TICKS_PASSED(SDL_GetTicks(), next_look))
         return;
-    if (_kernel_swi(Joystick_Enumerate, &r, &r)) {
+    if (!pad_have_slot_swis() || !pad_swi(Joystick_Enumerate, 0, &r)) {
         /* no Joystick module, or one without the slot SWIs */
         for (slot = 0; slot < MAX_SLOTS; slot++)
             if (pads[slot].present)
@@ -644,6 +821,8 @@ void RISCOS_Pads_Quit(void)
 {
     int slot;
 
+    for (slot = 0; slot < MAX_SLOTS; slot++)
+        pad_quiet(&pads[slot]);
     if (SDL_WasInit(SDL_INIT_JOYSTICK))
         for (slot = 0; slot < MAX_SLOTS; slot++)
             if (pads[slot].present)
